@@ -446,9 +446,15 @@ def make_handler(app: App):
                 if path == "/api/gpu":
                     if app._gpu_info is None or (qs.get("refresh") or ["0"])[0] == "1":
                         app._gpu_info = gpu.detect()
+                    tinfo = None
                     torch_mod = sys.modules.get("torch")
-                    tinfo = ({"version": torch_mod.__version__, "cuda": torch_mod.version.cuda,
-                              "available": torch_mod.cuda.is_available()} if torch_mod else None)
+                    if torch_mod is not None and app.engine.state == "ready":
+                        try:  # o torch pode estar no meio da importação em outra thread
+                            tinfo = {"version": torch_mod.__version__,
+                                     "cuda": torch_mod.version.cuda,
+                                     "available": torch_mod.cuda.is_available()}
+                        except AttributeError:
+                            tinfo = None
                     return self._json({**app._gpu_info, "torch": tinfo,
                                        "device": app.engine.device,
                                        "pref": storage.load_config().get("device", "auto"),
@@ -506,7 +512,10 @@ def make_handler(app: App):
                 target = "cuda" if body.get("target") == "cuda" else "cpu"
                 storage.save_config({"device": "auto" if target == "cuda" else "cpu"})
                 tm = sys.modules.get("torch")
-                cuda_ready = bool(tm) and tm.cuda.is_available()
+                try:
+                    cuda_ready = tm is not None and app.engine.state == "ready" and tm.cuda.is_available()
+                except AttributeError:
+                    cuda_ready = False
                 if (target == "cpu" or cuda_ready) and not body.get("reinstall"):
                     # para só usar a CPU não precisa reinstalar nada: basta reiniciar o motor
                     app.engine.reset()

@@ -42,14 +42,21 @@ def detect() -> dict:
     if smi.strip():
         parts = [p.strip() for p in smi.splitlines()[0].split(",")]
         head = _run(["nvidia-smi"])
-        m = re.search(r"CUDA Version:\s*([\d.]+)", head)
+        m = re.search(r"CUDA\s+(?:UMD\s+)?Version\s*:\s*([\d.]+)", head)
         try:
             cc = float(parts[1])
         except (IndexError, ValueError):
             cc = 0.0
-        nvidia = {"name": parts[0], "compute_cap": cc,
-                  "driver": parts[2] if len(parts) > 2 else "",
-                  "driver_cuda": float(m.group(1)) if m else 0.0}
+        driver = parts[2] if len(parts) > 2 else ""
+        drv_cuda = 0.0
+        if m:
+            try:
+                drv_cuda = float(".".join(m.group(1).split(".")[:2]))
+            except ValueError:
+                drv_cuda = 0.0
+        if not drv_cuda:
+            drv_cuda = cuda_from_driver(driver)
+        nvidia = {"name": parts[0], "compute_cap": cc, "driver": driver, "driver_cuda": drv_cuda}
     low = " ".join(names).lower()
     return {
         "gpus": names,
@@ -59,6 +66,18 @@ def detect() -> dict:
     }
 
 
+def cuda_from_driver(driver: str) -> float:
+    """Versão máxima de CUDA suportada pelo número do driver (quando o nvidia-smi não informa)."""
+    try:
+        major = int(driver.split(".")[0])
+    except (ValueError, IndexError):
+        return 0.0
+    for min_driver, cuda in ((580, 13.0), (570, 12.8), (560, 12.6), (550, 12.4), (525, 12.0)):
+        if major >= min_driver:
+            return cuda
+    return 0.0
+
+
 def cuda_plan(nv: dict) -> list:
     """Ordem de pacotes CUDA a tentar, conforme a placa e o driver."""
     drv = nv.get("driver_cuda", 0.0)
@@ -66,6 +85,8 @@ def cuda_plan(nv: dict) -> list:
     plan = []
     if drv >= 13.0 and cc >= 7.5:      # CUDA 13 exige driver novo e placa Turing (RTX 20) ou mais nova
         plan.append("cu130")
+    if drv >= 13.2 and cc >= 7.5:
+        plan.append("cu132")
     if drv >= 12.8:
         plan.append("cu128")            # inclui as RTX 50 (Blackwell)
     if drv >= 12.6 and cc < 12.0:
