@@ -5,23 +5,23 @@ Japonês e chinês são experimentais: exigem um pacote extra do misaki (instala
 """
 
 LANGUAGES = {
-    "a": {"label": "Inglês (EUA)", "flag": "🇺🇸",
+    "a": {"code": "US", "label": "Inglês (EUA)", "flag": "🇺🇸",
           "sample": "Hi! This is how I sound. Ready to narrate your next video?"},
-    "b": {"label": "Inglês (Reino Unido)", "flag": "🇬🇧",
+    "b": {"code": "UK", "label": "Inglês (Reino Unido)", "flag": "🇬🇧",
           "sample": "Hello! This is how I sound. Ready to narrate your next video?"},
-    "p": {"label": "Português (Brasil)", "flag": "🇧🇷",
+    "p": {"code": "BR", "label": "Português (Brasil)", "flag": "🇧🇷",
           "sample": "Olá! Essa é a minha voz. Pronto para narrar o seu próximo vídeo?"},
-    "e": {"label": "Espanhol", "flag": "🇪🇸",
+    "e": {"code": "ES", "label": "Espanhol", "flag": "🇪🇸",
           "sample": "¡Hola! Así suena mi voz. ¿Listo para narrar tu próximo video?"},
-    "f": {"label": "Francês", "flag": "🇫🇷",
+    "f": {"code": "FR", "label": "Francês", "flag": "🇫🇷",
           "sample": "Bonjour ! Voici ma voix. Prêt à raconter ta prochaine vidéo ?"},
-    "i": {"label": "Italiano", "flag": "🇮🇹",
+    "i": {"code": "IT", "label": "Italiano", "flag": "🇮🇹",
           "sample": "Ciao! Questa è la mia voce. Pronto a narrare il tuo prossimo video?"},
-    "h": {"label": "Hindi", "flag": "🇮🇳",
+    "h": {"code": "IN", "label": "Hindi", "flag": "🇮🇳",
           "sample": "नमस्ते! यह मेरी आवाज़ है। क्या आप अगला वीडियो शुरू करने के लिए तैयार हैं?"},
-    "j": {"label": "Japonês (experimental)", "flag": "🇯🇵", "extra": "ja",
+    "j": {"code": "JP", "label": "Japonês (experimental)", "flag": "🇯🇵", "extra": "ja",
           "sample": "こんにちは！これが私の声です。次の動画のナレーションを始めましょうか？"},
-    "z": {"label": "Chinês (experimental)", "flag": "🇨🇳", "extra": "zh",
+    "z": {"code": "CN", "label": "Chinês (experimental)", "flag": "🇨🇳", "extra": "zh",
           "sample": "你好！这就是我的声音。准备好为你的下一个视频配音了吗？"},
 }
 
@@ -65,6 +65,7 @@ def voice_info(voice_id: str) -> dict:
         "lang": lang,
         "lang_label": LANGUAGES[lang]["label"],
         "flag": LANGUAGES[lang]["flag"],
+        "code": LANGUAGES[lang]["code"],
         "gender": "f" if voice_id[1] == "f" else "m",
         "extra": LANGUAGES[lang].get("extra"),
     }

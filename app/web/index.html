@@ -66,6 +66,7 @@
           <div class="card-head"><h2>✅ Pronto!</h2><span id="result-meta" class="muted"></span></div>
           <audio id="result-audio" controls></audio>
           <div class="row">
+            <button id="btn-result-save" class="ghost">💾 Salvar como…</button>
             <button id="btn-result-folder" class="ghost">📁 Mostrar na pasta</button>
             <span id="result-file" class="muted path"></span>
           </div>
@@ -121,6 +122,8 @@
       <div class="row">
         <button id="btn-batch-run" class="primary" disabled>▶ Gerar todos</button>
         <button id="btn-batch-clear" class="ghost">Limpar lista</button>
+        <span id="batch-summary" class="muted"></span>
+        <button id="btn-batch-folder" class="ghost hidden">📁 Abrir pasta do lote</button>
       </div>
     </div>
   </section>
@@ -164,6 +167,8 @@
         <button id="btn-open-folder" class="ghost">Abrir</button>
       </div>
     </label>
+    <label class="switch"><input type="checkbox" id="ask_save"> Perguntar onde salvar quando a narração terminar</label>
+    <p class="muted small-text">Se desmarcar, tudo vai direto para a pasta acima.</p>
     <p class="muted small-text">Motor: <span id="engine-info"></span> · Versão <span id="app-version"></span> · <button id="btn-check-update" class="ghost small">Procurar atualização</button></p>
     <p class="muted small-text">Voz: Kokoro-82M (Apache 2.0). Tudo roda no seu computador — nenhum texto sai da sua máquina.</p>
   </div>

@@ -36,6 +36,8 @@ DEFAULT_CONFIG = {
                     "f": "ff_siwis", "i": "if_sara", "h": "hf_alpha", "j": "jf_alpha",
                     "z": "zf_xiaoxiao"},
     "check_updates": True,
+    "ask_save": True,          # perguntar onde salvar quando a narração termina
+    "last_save_dir": "",
 }
 
 DEFAULT_DICT = [
@@ -143,6 +145,19 @@ def find_history(item_id: str):
         if h.get("id") == item_id:
             return h
     return None
+
+
+def update_history(item_id: str, fields: dict):
+    with _lock:
+        items = _read(data_dir() / "history.json", [])
+        found = None
+        for h in items:
+            if h.get("id") == item_id:
+                h.update(fields)
+                found = h
+                break
+        _write(data_dir() / "history.json", items)
+    return found
 
 
 def delete_history(item_id: str, delete_files: bool = False) -> bool:

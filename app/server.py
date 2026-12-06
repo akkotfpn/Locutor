@@ -6,6 +6,7 @@ import mimetypes
 import os
 import queue
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -184,31 +185,73 @@ def preview_audio(engine: eng.Engine, voice: str, text: str | None, mix_voice=No
 def open_in_explorer(path: str):
     p = Path(path)
     if sys.platform.startswith("win"):
+        import winfocus
+        before = {h for h, _ in winfocus.explorer_windows()}
+        folder = p.parent if p.is_file() else p
         if p.is_file():
             subprocess.Popen(["explorer", "/select,", str(p)])
         else:
             os.startfile(str(p))  # noqa: S606
+        threading.Thread(target=winfocus.focus_explorer, args=(folder.name, before),
+                         daemon=True).start()
     elif sys.platform == "darwin":
-        subprocess.Popen(["open", "-R" if p.is_file() else "", str(p)])
+        subprocess.Popen(["open", "-R", str(p)] if p.is_file() else ["open", str(p)])
     else:
         subprocess.Popen(["xdg-open", str(p if p.is_dir() else p.parent)])
 
 
-def pick_folder(initial: str) -> str | None:
-    code = ("import tkinter as tk; from tkinter import filedialog; r=tk.Tk(); r.withdraw(); "
-            "r.attributes('-topmost', True); "
-            f"p=filedialog.askdirectory(initialdir={initial!r}, title='Pasta de saída do Locutor'); "
-            "print(p or '')")
+_dialog_lock = threading.Lock()
+
+
+def run_dialog(mode: str, **opts) -> str | None:
+    """Abre uma caixa de diálogo nativa num processo separado e devolve o caminho escolhido."""
     exe = sys.executable.replace("pythonw.exe", "python.exe")
-    flags = 0x08000000 if sys.platform.startswith("win") else 0  # CREATE_NO_WINDOW
-    try:
-        out = subprocess.run([exe, "-c", code], capture_output=True, text=True,
-                             timeout=600, creationflags=flags)
-        path = out.stdout.strip()
-        return path or None
-    except Exception:  # noqa: BLE001
-        log.exception("seletor de pasta falhou")
-        return None
+    args = [exe, str(Path(__file__).parent / "dialogs.py"), mode]
+    for k, v in opts.items():
+        if v:
+            args += [f"--{k}", str(v)]
+    flags = 0x08000000 if sys.platform.startswith("win") else 0  # sem janela de console
+    with _dialog_lock:
+        try:
+            out = subprocess.run(args, capture_output=True, text=True, encoding="utf-8",
+                                 timeout=900, creationflags=flags)
+        except Exception:  # noqa: BLE001
+            log.exception("caixa de diálogo falhou")
+            return None
+    if out.returncode != 0:
+        log.error("caixa de diálogo falhou: %s", out.stderr[-500:])
+        raise RuntimeError("Não consegui abrir a janela de seleção (o Python está sem o tkinter?).")
+    return out.stdout.strip() or None
+
+
+def save_as(item_id: str) -> dict:
+    item = storage.find_history(item_id)
+    if not item or not item.get("file") or not os.path.exists(item["file"]):
+        raise ValueError("Arquivo da narração não encontrado.")
+    src = Path(item["file"])
+    cfg = storage.load_config()
+    chosen = run_dialog("save", initialdir=cfg.get("last_save_dir") or str(src.parent),
+                        initialfile=src.name, ext=src.suffix, title="Salvar narração como")
+    if not chosen:
+        return {"cancelled": True, "entry": item}
+    dest = Path(chosen)
+    if dest.suffix.lower() != src.suffix.lower():
+        dest = dest.with_name(dest.name + src.suffix) if not dest.suffix else dest.with_suffix(src.suffix)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    updates = {}
+    if dest.resolve() != src.resolve():
+        shutil.move(str(src), str(dest))
+        updates["file"] = str(dest)
+        updates["name"] = dest.stem
+        for key, suf in (("srt", ".srt"), ("words", ".json")):
+            old = item.get(key)
+            if old and os.path.exists(old):
+                new = dest.with_suffix(suf)
+                shutil.move(old, str(new))
+                updates[key] = str(new)
+    storage.save_config({"last_save_dir": str(dest.parent)})
+    entry = storage.update_history(item_id, updates) if updates else item
+    return {"cancelled": False, "entry": entry}
 
 
 def lang_status(app) -> dict:
@@ -455,7 +498,7 @@ def make_handler(app: App):
                                    "speed": round(dur / took, 1) if took else None,
                                    "device": app.engine.device})
             if path == "/api/open-log":
-                open_path(storage.data_dir() / "locutor.log")
+                open_in_explorer(str(storage.data_dir() / "locutor.log"))
                 return self._json({"ok": True})
             if path == "/api/history/delete":
                 ok = storage.delete_history(body.get("id", ""), bool(body.get("delete_files")))
@@ -471,10 +514,14 @@ def make_handler(app: App):
                 open_in_explorer(target)
                 return self._json({"ok": True})
             if path == "/api/pick-folder":
-                folder = pick_folder(storage.load_config()["output_dir"])
-                if folder:
+                cfg = storage.load_config()
+                folder = run_dialog("folder", initialdir=body.get("initial") or cfg["output_dir"],
+                                    title=body.get("title") or "Escolher pasta")
+                if folder and body.get("remember", True):
                     storage.save_config({"output_dir": folder})
                 return self._json({"folder": folder})
+            if path == "/api/save-as":
+                return self._json(save_as(body.get("id", "")))
             return self._err("rota desconhecida", 404)
 
     return Handler

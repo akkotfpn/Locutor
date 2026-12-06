@@ -100,7 +100,7 @@ const state = { config: {}, voices: [], languages: {}, player: new Audio(), watc
 function voiceById(id) { return state.voices.find((v) => v.id === id); }
 function voiceLabel(id) {
   const v = voiceById(id);
-  return v ? `${v.flag} ${v.name}` : id;
+  return v ? `${v.name} (${v.code})` : id;
 }
 
 let saveTimer;
@@ -163,7 +163,7 @@ $("#txt-input").onchange = async (e) => {
 function renderLangFilter() {
   const sel = $("#lang-filter");
   sel.innerHTML = `<option value="all">🌐 Todos os idiomas</option><option value="fav">⭐ Favoritas</option>` +
-    Object.entries(state.languages).map(([k, l]) => `<option value="${k}">${l.flag} ${l.label}</option>`).join("");
+    Object.entries(state.languages).map(([k, l]) => `<option value="${k}">${l.code} · ${l.label}</option>`).join("");
   sel.value = state.config.lang_filter || "all";
   sel.onchange = () => { saveConfig({ lang_filter: sel.value }); renderVoices(); };
 }
@@ -180,11 +180,11 @@ function renderVoices() {
   let html = "";
   let lastGroup = null;
   for (const v of items) {
-    const group = favs.has(v.id) ? "⭐ Favoritas" : `${v.flag} ${v.lang_label}`;
+    const group = favs.has(v.id) ? "⭐ Favoritas" : `<span class="lc">${v.code}</span> ${v.lang_label}`;
     if (group !== lastGroup) { html += `<div class="group-title">${group}</div>`; lastGroup = group; }
     html += `<div class="voice ${v.id === state.config.voice ? "selected" : ""}" data-id="${v.id}">
       <div class="avatar">${v.gender === "f" ? "👩" : "👨"}</div>
-      <div class="info"><div class="vname">${esc(v.name)}${v.extra && !langInstalled(v.extra) ? '<span class="tag">pacote extra</span>' : ""}</div><div class="vsub">${v.flag} ${esc(v.lang_label)} · ${v.gender === "f" ? "feminina" : "masculina"}</div></div>
+      <div class="info"><div class="vname">${esc(v.name)}${v.extra && !langInstalled(v.extra) ? '<span class="tag">pacote extra</span>' : ""}</div><div class="vsub"><span class="lc">${v.code}</span> ${esc(v.lang_label)} · ${v.gender === "f" ? "feminina" : "masculina"}</div></div>
       <button class="star ${favs.has(v.id) ? "on" : ""}" title="Favoritar">${favs.has(v.id) ? "★" : "☆"}</button>
       <button class="play" title="Ouvir prévia">▶</button>
     </div>`;
@@ -234,18 +234,22 @@ async function refreshLangs() {
   try { state.langs = await api("/api/langs"); } catch (_) { return; }
   const inst = state.langs.install;
   renderVoices();
+  renderBatch();
   if (inst.state === "running") setTimeout(refreshLangs, 1000);
   else if (inst.state === "done" && refreshLangs.wasRunning) toast(`Suporte a ${state.langs.packs[inst.pack].label} instalado! ✅`);
   refreshLangs.wasRunning = inst.state === "running";
 }
-$("#btn-lang-install").onclick = async (e) => {
+$("#btn-lang-install").onclick = (e) => installPack(e.target.dataset.pack);
+async function installPack(pack) {
   try {
-    state.langs = await api("/api/install-lang", { pack: e.target.dataset.pack });
+    state.langs = await api("/api/install-lang", { pack });
     refreshLangs.wasRunning = true;
     renderLangPack();
     setTimeout(refreshLangs, 800);
+    renderBatch();
+    toast(`Instalando o suporte a ${state.langs.packs[pack].label}… acompanhe na aba Narrar.`, false, 5000);
   } catch (err) { toast(err.message, true); }
-};
+}
 
 $("#voice-list").addEventListener("click", (e) => {
   const row = e.target.closest(".voice");
@@ -325,7 +329,7 @@ function renderMixSelect() {
   const sel = $("#mix_voice");
   const main = voiceById(state.config.voice);
   sel.innerHTML = state.voices.filter((v) => v.id !== state.config.voice)
-    .map((v) => `<option value="${v.id}">${v.flag} ${esc(v.name)} — ${esc(v.lang_label)}</option>`).join("");
+    .map((v) => `<option value="${v.id}">${v.code} · ${esc(v.name)} — ${esc(v.lang_label)}</option>`).join("");
   sel.value = state.config.mix_voice;
   if (!sel.value) { sel.selectedIndex = 0; saveConfig({ mix_voice: sel.value }); }
   updateMixLabel();
@@ -390,6 +394,7 @@ $("#btn-test-snippet").onclick = async (e) => {
   btn.disabled = false; btn.textContent = "🔊 Testar trecho";
 };
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") $$(".modal").forEach((m) => m.classList.add("hidden"));
   if (e.ctrlKey && e.key === "Enter" && $("#tab-narrar").classList.contains("active")) { e.preventDefault(); generate(); }
 });
 $("#btn-cancel").onclick = () => mainJob && api(`/api/jobs/${mainJob}/cancel`, {});
@@ -407,7 +412,23 @@ function showResult(entry) {
   $("#result-meta").textContent = `${fmtDur(entry.duration)} · ${voiceLabel(entry.voice)}${entry.mix_voice ? ` + ${voiceLabel(entry.mix_voice)}` : ""}${extras ? ` · ${extras}` : ""}`;
   $("#result-file").textContent = entry.file;
   $("#btn-result-folder").onclick = () => api("/api/open", { id: entry.id });
+  $("#btn-result-save").onclick = () => saveAs(entry.id);
 }
+
+async function saveAs(id) {
+  toast("Escolha onde salvar na janela que abriu…", false, 60000);
+  try {
+    const r = await api("/api/save-as", { id });
+    if (r.cancelled) { toast(`Mantido em: ${r.entry.file}`, false, 4000); return r.entry; }
+    toast("Salvo! ✅");
+    if (!$("#result").classList.contains("hidden") && $("#result-file").textContent && r.entry.id === lastResultId) {
+      $("#result-file").textContent = r.entry.file;
+    }
+    if ($("#tab-historico").classList.contains("active")) loadHistory();
+    return r.entry;
+  } catch (e) { toast(e.message, true, 6000); return null; }
+}
+let lastResultId = null;
 
 let pollTimer = null;
 async function pollJobs() {
@@ -430,7 +451,11 @@ async function pollJobs() {
     if (["done", "error", "cancelled"].includes(mj.status)) {
       $("#btn-generate").disabled = false;
       $("#progress-wrap").classList.add("hidden");
-      if (mj.status === "done") { showResult(mj.result); toast("Narração pronta! 🎉"); }
+      if (mj.status === "done") {
+        showResult(mj.result);
+        lastResultId = mj.result.id;
+        if (state.config.ask_save) saveAs(mj.result.id); else toast("Narração pronta! 🎉");
+      }
       if (mj.status === "error") toast(mj.error || "Falha na geração", true, 6000);
       if (mj.status === "cancelled") toast("Geração cancelada.");
       mainJob = null;
@@ -442,18 +467,41 @@ async function pollJobs() {
 
 // ========================================================================= lote
 const batch = [];
+function batchStatusHTML(b) {
+  if (b.status === "needpack" && !b.job) {
+    const pack = voiceById(b.voice).extra;
+    const inst = state.langs && state.langs.install;
+    if (inst && inst.state === "running" && inst.pack === pack) return `<span class="bstatus">⏳ instalando ${state.langs.packs[pack].label}…</span>`;
+    return `<button class="ghost small b-install" data-pack="${pack}">⬇️ Instalar ${state.langs.packs[pack].label}</button>`;
+  }
+  return `<span class="bstatus ${b.status}">${b.label || "aguardando"}</span>`;
+}
 function renderBatch() {
+  refreshBatchPacks();
   $("#batch-list").innerHTML = batch.map((b, i) => `<div class="batch-item">
     <span>📄</span><span class="bname">${esc(b.name)}</span>
     <span class="muted">${b.metrics.cjk > b.metrics.words ? `${b.metrics.cjk} caracteres` : `${b.metrics.words} palavras`} · ~${fmtDur(b.metrics.seconds)}</span>
     <select class="bvoice" data-i="${i}" ${b.job ? "disabled" : ""}>${voiceOptions(b.voice)}</select>
-    <span class="bstatus ${b.status}">${b.label || "aguardando"}</span>
+    ${batchStatusHTML(b)}
     ${b.entry ? `<button class="ghost small" data-open="${b.entry.id}">📁</button>` : `<button class="ghost small" data-rm="${i}">✕</button>`}
   </div>`).join("");
-  $("#btn-batch-run").disabled = !batch.some((b) => !b.job);
+  $("#btn-batch-run").disabled = !batch.some((b) => !b.job) || batchRunning;
+  const done = batch.filter((b) => b.entry).length;
+  $("#batch-summary").textContent = batch.length ? `${done}/${batch.length} prontos` : "";
+  $("#btn-batch-folder").classList.toggle("hidden", !done);
+}
+let batchRunning = false;
+let batchFolder = null;
+function refreshBatchPacks() {
+  for (const b of batch) {
+    if (b.job) continue;
+    const need = packNeededFor(b.voice);
+    if (need && b.status !== "needpack") { b.status = "needpack"; }
+    if (!need && b.status === "needpack") { b.status = ""; b.label = "aguardando"; }
+  }
 }
 function voiceOptions(selected) {
-  return state.voices.map((v) => `<option value="${v.id}" ${v.id === selected ? "selected" : ""}>${v.flag} ${esc(v.name)}</option>`).join("");
+  return state.voices.map((v) => `<option value="${v.id}" ${v.id === selected ? "selected" : ""}>${v.code} · ${esc(v.name)}</option>`).join("");
 }
 async function addBatchFiles(files) {
   for (const f of files) {
@@ -467,7 +515,7 @@ async function addBatchFiles(files) {
 }
 $("#batch-list").addEventListener("change", (e) => {
   const sel = e.target.closest(".bvoice");
-  if (sel) batch[parseInt(sel.dataset.i, 10)].voice = sel.value;
+  if (sel) { batch[parseInt(sel.dataset.i, 10)].voice = sel.value; renderBatch(); }
 });
 $("#btn-pick-batch").onclick = () => $("#batch-input").click();
 $("#batch-input").onchange = async (e) => { const files = [...e.target.files]; e.target.value = ""; await addBatchFiles(files); };
@@ -480,15 +528,36 @@ $("#batch-list").addEventListener("click", (e) => {
   if (rm) { batch.splice(parseInt(rm.dataset.rm, 10), 1); renderBatch(); }
   const op = e.target.closest("[data-open]");
   if (op) api("/api/open", { id: op.dataset.open });
+  const ins = e.target.closest(".b-install");
+  if (ins) installPack(ins.dataset.pack);
 });
+$("#btn-batch-folder").onclick = () => {
+  const first = batch.find((b) => b.entry);
+  if (first) api("/api/open", { id: first.entry.id });
+};
 $("#btn-batch-clear").onclick = () => { batch.length = 0; renderBatch(); };
 $("#btn-batch-run").onclick = async () => {
+  const pending = batch.filter((b) => !b.job && !packNeededFor(b.voice));
+  if (!pending.length) { toast("Instale os pacotes de idioma pendentes primeiro.", true); return; }
+  let outDir = null;
+  if (state.config.ask_save) {
+    toast("Escolha a pasta onde salvar o lote…", false, 60000);
+    try {
+      const r = await api("/api/pick-folder", { remember: false, title: "Onde salvar as narrações do lote?", initial: batchFolder || state.config.last_save_dir || state.config.output_dir });
+      if (!r.folder) { toast("Lote cancelado."); return; }
+      outDir = r.folder; batchFolder = r.folder;
+      api("/api/config", { last_save_dir: r.folder });
+      toast(`Salvando em: ${r.folder}`);
+    } catch (e) { toast(e.message, true); return; }
+  }
+  batchRunning = true;
   for (const b of batch) {
     if (b.job) continue;
     try {
-      if (packNeededFor(b.voice)) { b.status = "error"; b.label = "⚠️ instale o pacote do idioma"; continue; }
+      if (packNeededFor(b.voice)) continue;
       const extra = { text: b.text, name: b.name, voice: b.voice };
       if (b.voice !== state.config.voice) extra.mix_enabled = false; // mistura só vale para a voz principal
+      if (outDir) extra.output_dir = outDir;
       const { job } = await api("/api/generate", generationParams(extra));
       b.job = job.id; b.status = ""; b.label = "na fila";
       state.watching.add(job.id);
@@ -509,6 +578,8 @@ function updateBatchStatus(jobs) {
       changed = true;
     }
   }
+  const running = batch.some((b) => b.job && !["done", "error", "cancelled"].includes(jobs.find((x) => x.id === b.job)?.status));
+  if (batchRunning && !running) { batchRunning = false; changed = true; if (batch.some((b) => b.entry)) toast("Lote concluído! 🎉"); }
   if (changed) renderBatch();
 }
 
@@ -560,7 +631,7 @@ async function loadHistory() {
     <div class="muted">${voiceLabel(h.voice)}${h.mix_voice ? ` + ${voiceLabel(h.mix_voice)} (${h.mix_weight}%)` : ""} · ${fmtDur(h.duration)} · ${String(h.format).toUpperCase()} · ${h.speed}x${h.srt ? " · SRT" : ""}</div>
     <div class="hist-text">${esc(h.text)}</div>
     <div class="hist-actions">
-      ${h.exists ? `<button class="ghost small h-play">▶ Ouvir</button><button class="ghost small h-open">📁 Mostrar na pasta</button>` : `<span class="muted">⚠️ arquivo não encontrado</span>`}
+      ${h.exists ? `<button class="ghost small h-play">▶ Ouvir</button><button class="ghost small h-save">💾 Salvar como…</button><button class="ghost small h-open">📁 Mostrar na pasta</button>` : `<span class="muted">⚠️ arquivo não encontrado</span>`}
       <button class="ghost small h-reuse">✏️ Reusar texto</button>
       <button class="ghost small danger h-del">🗑️ Remover</button>
     </div>
@@ -583,6 +654,7 @@ $("#history-list").addEventListener("click", async (e) => {
     audio.play();
   }
   if (e.target.closest(".h-open")) api("/api/open", { id });
+  if (e.target.closest(".h-save")) { await saveAs(id); loadHistory(); }
   if (e.target.closest(".h-reuse")) {
     text.value = data.text || "";
     updateStats();
@@ -728,7 +800,7 @@ async function init() {
   bindRange("speed", parseFloat);
   bindRange("pause_ms", (x) => parseInt(x, 10));
   bindRange("mix_weight", (x) => parseInt(x, 10));
-  ["srt", "words_json", "normalize", "mix_enabled"].forEach(bindCheck);
+  ["srt", "words_json", "normalize", "mix_enabled", "ask_save"].forEach(bindCheck);
   if (l.install.state === "running") { refreshLangs.wasRunning = true; setTimeout(refreshLangs, 1000); }
   $("#mix-box").classList.toggle("hidden", !state.config.mix_enabled);
   const fmt = $("#format");

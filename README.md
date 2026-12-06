@@ -22,6 +22,7 @@ Interface simples em cima do <a href="https://github.com/hexgrad/kokoro">Kokoro-
 - **Narração em lote** — arraste vários `.txt` e gere todos de uma vez; cada arquivo ganha a voz do idioma dele (dá para trocar).
 - **Atualização automática** — quando sai versão nova no GitHub, aparece um botão laranja no topo: um clique baixa, instala e reinicia.
 - **Histórico** — ouça de novo, abra a pasta ou reaproveite o texto de narrações anteriores.
+- **Pergunta onde salvar** quando a narração termina (janela "Salvar como" do Windows) — e no lote, pergunta a pasta uma vez só. Dá para desligar em ⚙️.
 - Salva em **WAV ou MP3**, com volume normalizado.
 - **100% local**: nenhum texto sai do seu computador.
 
