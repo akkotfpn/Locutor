@@ -152,6 +152,11 @@ def add_history(entry: dict) -> dict:
     with _lock:
         items = _read(data_dir() / "history.json", [])
         items.insert(0, entry)
+        for old in items[MAX_HISTORY:]:  # não deixa sobrar arquivo de tempos de itens antigos
+            try:
+                os.remove(data_dir() / "timings" / f"{old.get('id')}.json")
+            except OSError:
+                pass
         _write(data_dir() / "history.json", items[:MAX_HISTORY])
     return entry
 

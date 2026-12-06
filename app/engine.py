@@ -212,8 +212,7 @@ class Engine:
             log.info("síntese: %d caracteres, %.1fs de áudio em %.2fs (%.1fx tempo real, %s)",
                      total, len(audio) / SR, took, (len(audio) / SR) / took if took else 0, self.device)
         if normalize:
-            peak = float(np.max(np.abs(audio))) or 1.0
-            audio = audio * (0.89 / peak)  # pico em -1 dBFS
+            audio = normalize_loudness(audio)
         return audio.astype(np.float32), words
 
     CACHE_MAX_SAMPLES = SR * 60 * 15  # ~15 min de áudio em memória
@@ -257,6 +256,32 @@ class Engine:
 
 # ------------------------------------------------------------------ utilidades
 _PUNCT = re.compile(r"^[^\w]+$", re.UNICODE)
+
+
+def normalize_loudness(audio: np.ndarray, target_db: float = -18.0, ceiling: float = 0.94):
+    """Volume padronizado para vídeo: RMS da fala em ~-18 dBFS (perto de -16 LUFS, bom
+    para Shorts/Reels) com um limitador suave para os picos não estourarem."""
+    if audio.size == 0:
+        return audio
+    frame = int(SR * 0.05)
+    n = len(audio) // frame
+    if n == 0:
+        peak = float(np.max(np.abs(audio))) or 1.0
+        return audio * (ceiling / peak)
+    frames = audio[: n * frame].reshape(n, frame)
+    rms = np.sqrt(np.mean(frames ** 2, axis=1))
+    voiced = rms[rms > 10 ** (-50 / 20)]
+    if voiced.size == 0:
+        return audio
+    level = float(np.sqrt(np.mean(voiced ** 2)))
+    gain = min((10 ** (target_db / 20)) / level, 10.0)
+    y = audio * gain
+    knee = ceiling * 0.8
+    over = np.abs(y) > knee
+    if over.any():  # limitador suave: comprime só o que passa do joelho
+        mag = np.abs(y[over])
+        y[over] = np.sign(y[over]) * (knee + (ceiling - knee) * np.tanh((mag - knee) / (ceiling - knee)))
+    return y.astype(np.float32)
 
 
 def _local(filename: str):
