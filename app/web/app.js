@@ -809,6 +809,7 @@ async function init() {
   updateStats();
   refreshState();
   checkUpdate();
+  setInterval(checkUpdate, 30 * 60 * 1000); // procura versão nova a cada 30 min
   api("/api/heartbeat", {}).catch(() => {});
   pollJobs();
 }

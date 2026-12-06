@@ -13,6 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "akkotfpn/Locutor"
 VERSION_URL = f"https://raw.githubusercontent.com/{REPO}/main/VERSION"
+# A API do GitHub não fica presa no cache de ~5 min do raw.githubusercontent.com
+API_URL = f"https://api.github.com/repos/{REPO}/contents/VERSION?ref=main"
 ZIP_URL = f"https://codeload.github.com/{REPO}/zip/refs/heads/main"
 SKIP = {".venv", ".git"}
 
@@ -36,9 +38,11 @@ def _vtuple(v: str):
     return tuple(out)
 
 
-def _get(url: str, timeout=10) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": "Locutor-updater",
-                                               "Cache-Control": "no-cache"})
+def _get(url: str, timeout=10, accept=None) -> bytes:
+    headers = {"User-Agent": "Locutor-updater", "Cache-Control": "no-cache"}
+    if accept:
+        headers["Accept"] = accept
+    req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310
         return r.read()
 
@@ -51,11 +55,14 @@ class Updater:
         self._checked = 0
 
     def check(self, force=False) -> dict:
-        if force or time.time() - self._checked > 600:
-            try:
-                self.latest = _get(VERSION_URL + f"?t={int(time.time())}", 5).decode().strip()
-            except Exception as exc:  # noqa: BLE001
-                log.info("sem acesso ao GitHub para checar atualização: %s", exc)
+        if force or time.time() - self._checked > 300:
+            for url, accept in ((API_URL, "application/vnd.github.raw"),
+                                (VERSION_URL + f"?t={int(time.time())}", None)):
+                try:
+                    self.latest = _get(url, 5, accept).decode().strip()
+                    break
+                except Exception as exc:  # noqa: BLE001
+                    log.info("não consegui checar atualização em %s: %s", url, exc)
             self._checked = time.time()
         cur = current_version()
         return {"current": cur, "latest": self.latest,
