@@ -42,7 +42,7 @@ Interface simples em cima do <a href="https://github.com/hexgrad/kokoro">Kokoro-
 
 ## 📥 Como instalar (Windows 10/11)
 
-1. Baixe o **[Locutor.zip da versão mais recente](https://github.com/akkotfpn/Locutor/releases/latest/download/Locutor.zip)** e extraia numa pasta fixa (ex.: `C:\Locutor` ou `Documentos\Locutor`).
+1. Baixe o **[Locutor.zip da versão mais recente](https://github.com/akkotfpn/Locutor/releases/latest/download/Locutor.zip)** e extraia numa pasta fixa (ex.: `C:\Locutor` ou `Documentos\Locutor`). Se o link não abrir, use **[Code → Download ZIP](https://github.com/akkotfpn/Locutor/archive/refs/heads/main.zip)** — é o mesmo app.
 2. Dê dois cliques em **`Instalar.bat`**.
 
 Na primeira vez ele instala tudo sozinho: o Python (se você não tiver), o motor de voz e o modelo (~330 MB). Se você tiver uma placa NVIDIA, ele pergunta se quer usar a placa de vídeo. No final, cria os atalhos do **Locutor** na Área de Trabalho e no Menu Iniciar.
