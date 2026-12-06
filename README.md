@@ -100,6 +100,10 @@ tools/Launcher.cs  código do Locutor.exe (compilado na instalação com o csc d
 Rodar sem a janela: `python app/main.py --no-window --port 8765`.
 Testar a interface sem instalar o PyTorch: defina `LOCUTOR_FAKE=1` (gera tons no lugar da voz).
 
+## 👤 Autor
+
+Criado por **[akkotfpn](https://github.com/akkotfpn)**. Sugestões e contribuições são bem-vindas — abra uma *issue* ou um *pull request*.
+
 ## 📜 Licenças
 
 - Código do Locutor: [MIT](LICENSE).
