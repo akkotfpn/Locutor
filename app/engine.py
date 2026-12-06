@@ -32,12 +32,15 @@ class Engine:
         self._model = None
         self._pipes = {}
         self.device = "cpu"
+        self.device_name = ""
         self.state = "idle"        # idle | loading | ready | error
         self.message = ""
 
     # ------------------------------------------------------------------ carga
     def status(self) -> dict:
+        import usage
         return {"state": self.state, "device": self.device, "message": self.message,
+                "device_name": self.device_name, "short_name": usage.short_name(self.device_name),
                 "fake": FAKE}
 
     def load(self):
@@ -49,21 +52,57 @@ class Engine:
             try:
                 if FAKE:
                     time.sleep(0.5)
+                    import usage
+                    self.device_name = usage.cpu_name()
                 else:
                     import torch
                     from kokoro import KModel
                     import storage
-                    pref = storage.load_config().get("device", "auto")
+                    cfg = storage.load_config()
+                    pref = cfg.get("device", "auto")
                     self.device = "cuda" if pref != "cpu" and torch.cuda.is_available() else "cpu"
-                    self._model = KModel(repo_id=REPO_ID).to(self.device).eval()
+                    if self.device == "cuda":
+                        torch.backends.cudnn.benchmark = True
+                    else:
+                        torch.set_num_threads(max(1, (os.cpu_count() or 4) - 1))
+                    cfg_path, model_path = _local("config.json"), _local("kokoro-v1_0.pth")
+                    if cfg_path and model_path:  # já baixado: não consulta a internet
+                        self._model = KModel(repo_id=REPO_ID, config=cfg_path, model=model_path)
+                    else:
+                        self._model = KModel(repo_id=REPO_ID)
+                    self._model = self._model.to(self.device).eval()
+                if self.device == "cuda":
+                    import torch
+                    self.device_name = torch.cuda.get_device_name(0)
+                else:
+                    import usage
+                    self.device_name = usage.cpu_name()
+                if not FAKE:
+                    self._warm(cfg.get("voice", "am_michael"))
                 self.state = "ready"
                 self.message = ""
-                log.info("modelo pronto (%s)", self.device)
+                log.info("modelo pronto (%s · %s)", self.device, self.device_name)
             except Exception as exc:  # noqa: BLE001
                 self.state = "error"
                 self.message = f"Falha ao carregar o modelo: {exc}"
                 log.exception("falha ao carregar o modelo")
                 raise
+
+    def _warm(self, voice: str):
+        """Primeira inferência 'de aquecimento': carrega os kernels da GPU, o G2P do idioma
+        e a voz, para a primeira narração de verdade já sair rápida."""
+        t0 = time.time()
+        self.message = "Aquecendo o motor…"
+        try:
+            for v in dict.fromkeys([voice, "am_michael"]):
+                if not voices.is_valid(v) or voices.LANGUAGES[voices.lang_of(v)].get("extra"):
+                    continue
+                sample = voices.LANGUAGES[voices.lang_of(v)]["sample"]
+                for _ in self._kokoro_tts(sample, v, None, 1.0, 1.0):
+                    pass
+            log.info("aquecimento em %.1fs", time.time() - t0)
+        except Exception:  # noqa: BLE001
+            log.exception("aquecimento falhou (seguindo assim mesmo)")
 
     def reset(self):
         """Descarta o modelo carregado (para tentar de novo depois de um erro)."""
@@ -84,15 +123,27 @@ class Engine:
                                    f"Instale pelo botão na lista de vozes. ({exc})") from exc
         return self._pipes[lang]
 
+    def _ensure_voice(self, pipe, voice: str):
+        """Carrega a voz do cache local (sem ida à internet); baixa só se ainda não tiver."""
+        if voice in pipe.voices:
+            return
+        path = _local(f"voices/{voice}.pt")
+        if path:
+            import torch
+            pipe.voices[voice] = torch.load(path, weights_only=True)
+        else:
+            pipe.voices[voice] = pipe.load_single_voice(voice)
+
     def _voice_key(self, pipe, voice: str, mix_voice: str | None, weight: float) -> str:
         """Devolve a chave da voz no cache do pipeline, criando a mistura se for o caso."""
+        self._ensure_voice(pipe, voice)
+        if mix_voice:
+            self._ensure_voice(pipe, mix_voice)
         if not mix_voice or mix_voice == voice or weight >= 0.999:
             return voice
         key = f"mix_{voice}_{mix_voice}_{int(round(weight * 100))}"
         if key not in pipe.voices:
-            a = pipe.load_single_voice(voice)
-            b = pipe.load_single_voice(mix_voice)
-            pipe.voices[key] = a * weight + b * (1.0 - weight)
+            pipe.voices[key] = pipe.voices[voice] * weight + pipe.voices[mix_voice] * (1.0 - weight)
         return key
 
     # ---------------------------------------------------------------- síntese
@@ -113,28 +164,31 @@ class Engine:
                                    f"{langpacks.PACKS[extra]['label']}. Clique em "
                                    "\"Instalar\" na lista de vozes.")
         text = apply_replacements(text, replacements or [])
-        paragraphs = [p.strip() for p in re.split(r"\n+", text) if p.strip()]
-        if not paragraphs:
+        seq = build_sequence(text, pause_ms)
+        if not any(kind == "text" for kind, _ in seq):
             raise ValueError("O texto está vazio.")
         speed = float(min(max(speed, 0.5), 2.0))
-        pause = np.zeros(int(SR * max(0, pause_ms) / 1000), dtype=np.float32)
 
         self.load()
         with self._lock:
-            total = sum(len(p) for p in paragraphs)
+            t_start = time.time()
+            total = sum(len(v) for k, v in seq if k == "text") or 1
             done = 0
             chunks, words = [], []
             offset = 0
-            for i, para in enumerate(paragraphs):
+            for kind, value in seq:
                 if cancel is not None and cancel.is_set():
                     raise Cancelled()
-                if i > 0 and len(pause):
-                    chunks.append(pause)
-                    offset += len(pause)
+                if kind == "pause":
+                    n = int(SR * value)
+                    if n and chunks:
+                        chunks.append(np.zeros(n, dtype=np.float32))
+                        offset += n
+                    continue
                 if FAKE:
-                    parts = _fake_tts(para, speed)
+                    parts = _fake_tts(value, speed)
                 else:
-                    parts = self._kokoro_tts(para, voice, mix_voice, mix_weight, speed)
+                    parts = self._kokoro_tts(value, voice, mix_voice, mix_weight, speed)
                 for audio, toks in parts:
                     if cancel is not None and cancel.is_set():
                         raise Cancelled()
@@ -143,10 +197,13 @@ class Engine:
                         _add_word(words, tok_text, ws, base + start, base + end)
                     chunks.append(audio)
                     offset += len(audio)
-                done += len(para)
+                done += len(value)
                 if progress:
                     progress(done / total)
             audio = np.concatenate(chunks) if chunks else np.zeros(1, dtype=np.float32)
+            took = time.time() - t_start
+            log.info("síntese: %d caracteres, %.1fs de áudio em %.2fs (%.1fx tempo real, %s)",
+                     total, len(audio) / SR, took, (len(audio) / SR) / took if took else 0, self.device)
         if normalize:
             peak = float(np.max(np.abs(audio))) or 1.0
             audio = audio * (0.89 / peak)  # pico em -1 dBFS
@@ -172,6 +229,15 @@ class Engine:
 _PUNCT = re.compile(r"^[^\w]+$", re.UNICODE)
 
 
+def _local(filename: str):
+    """Caminho do arquivo no cache do Hugging Face, sem acessar a internet (ou None)."""
+    try:
+        from huggingface_hub import hf_hub_download
+        return hf_hub_download(REPO_ID, filename, local_files_only=True)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _add_word(words, text, whitespace, start, end):
     text = text.strip()
     if not text:
@@ -181,6 +247,51 @@ def _add_word(words, text, whitespace, start, end):
         words[-1]["e"] = max(words[-1]["e"], round(end, 3))
         return
     words.append({"w": text, "s": round(start, 3), "e": round(end, 3)})
+
+
+PAUSE_RE = re.compile(r"\[\s*(?:pausa|pause)(?:\s+([\d.,]+)\s*s?)?\s*\]", re.IGNORECASE)
+DEFAULT_MARK_PAUSE = 0.8
+
+
+def build_sequence(text: str, pause_ms: int) -> list:
+    """Divide o texto em trechos e pausas: parágrafos ganham a pausa padrão e
+    marcadores como [pausa] ou [pausa 1.5s] ganham a pausa pedida."""
+    seq = []
+    pos = 0
+    pieces = []
+    for m in PAUSE_RE.finditer(text):
+        pieces.append(("text", text[pos:m.start()]))
+        secs = DEFAULT_MARK_PAUSE
+        if m.group(1):
+            try:
+                secs = float(m.group(1).replace(",", "."))
+            except ValueError:
+                pass
+        pieces.append(("mark", min(max(secs, 0.0), 10.0)))
+        pos = m.end()
+    pieces.append(("text", text[pos:]))
+    para_pause = max(0, pause_ms) / 1000
+    for kind, value in pieces:
+        if kind == "mark":
+            seq.append(("pause", value))
+            continue
+        paras = [p.strip() for p in re.split(r"\n+", value) if p.strip()]
+        for i, para in enumerate(paras):
+            if i > 0 and para_pause:
+                seq.append(("pause", para_pause))
+            seq.append(("text", para))
+    # junta pausas seguidas (fica a maior) e tira pausas do começo e do fim
+    out = []
+    for kind, value in seq:
+        if kind == "pause" and out and out[-1][0] == "pause":
+            out[-1] = ("pause", max(out[-1][1], value))
+        else:
+            out.append((kind, value))
+    while out and out[0][0] == "pause":
+        out.pop(0)
+    while out and out[-1][0] == "pause":
+        out.pop()
+    return out
 
 
 def apply_replacements(text: str, entries: list) -> str:

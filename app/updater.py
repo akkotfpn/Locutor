@@ -8,6 +8,8 @@ import threading
 import time
 import urllib.request
 import zipfile
+
+import tasks
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -53,6 +55,7 @@ class Updater:
         self.message = ""
         self.latest = None
         self._checked = 0
+        self.progress = tasks.Progress()
 
     def check(self, force=False) -> dict:
         if force or time.time() - self._checked > 300:
@@ -67,7 +70,7 @@ class Updater:
         cur = current_version()
         return {"current": cur, "latest": self.latest,
                 "available": bool(self.latest) and _vtuple(self.latest) > _vtuple(cur),
-                "state": self.state, "message": self.message}
+                "state": self.state, "message": self.message, "progress": self.progress.as_dict()}
 
     def apply(self) -> bool:
         if self.state == "running":
@@ -79,7 +82,21 @@ class Updater:
     def _run(self):
         try:
             old_req = (ROOT / "requirements.txt").read_bytes() if (ROOT / "requirements.txt").exists() else b""
-            data = _get(ZIP_URL, 60)
+            self.progress.reset("Baixando a versão nova")
+            req = urllib.request.Request(ZIP_URL, headers={"User-Agent": "Locutor-updater"})
+            chunks = []
+            with urllib.request.urlopen(req, timeout=60) as r:  # noqa: S310
+                total = int(r.headers.get("Content-Length") or 0)
+                done = 0
+                while True:
+                    buf = r.read(65536)
+                    if not buf:
+                        break
+                    chunks.append(buf)
+                    done += len(buf)
+                    self.progress.set(done, total)
+            data = b"".join(chunks)
+            self.progress.reset("Instalando os arquivos")
             self.message = "Instalando os arquivos…"
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 names = z.namelist()

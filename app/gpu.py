@@ -9,6 +9,8 @@ import subprocess
 import sys
 import threading
 
+import tasks
+
 TORCH_INDEX = "https://download.pytorch.org/whl/{}"
 NO_WINDOW = 0x08000000 if sys.platform.startswith("win") else 0
 VERIFY = ("import torch; assert torch.cuda.is_available(), 'CUDA indisponível'; "
@@ -114,10 +116,11 @@ class Setup:
         self.lines = []
         self.result = ""
         self._say_ext = say
+        self.progress = tasks.Progress()
 
     def status(self) -> dict:
         return {"state": self.state, "target": self.target, "log": self.lines[-14:],
-                "result": self.result}
+                "result": self.result, "progress": self.progress.as_dict()}
 
     def say(self, line: str):
         line = line.rstrip()
@@ -128,13 +131,7 @@ class Setup:
             self._say_ext(line)
 
     def _pip(self, *args) -> int:
-        proc = subprocess.Popen([python_exe(), "-m", "pip", *args, "--disable-pip-version-check"],
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
-        for line in proc.stdout:
-            if "%" not in line or "━" not in line:  # sem as barras de progresso
-                self.say(line)
-        return proc.wait()
+        return tasks.run_pip(list(args), self.say, self.progress)
 
     def _install_torch(self, index: str) -> bool:
         have = importlib.util.find_spec("torch") is not None
@@ -143,6 +140,7 @@ class Setup:
         return self._pip("install", "torch", "--index-url", TORCH_INDEX.format(index), *extra) == 0
 
     def _verify(self) -> str | None:
+        self.progress.reset("Testando a placa de vídeo")
         out = _run([python_exe(), "-c", VERIFY], 180)
         return out.strip() or None
 
@@ -150,6 +148,7 @@ class Setup:
         if self.state == "running":
             return False
         self.state, self.target, self.lines, self.result = "running", target, [], ""
+        self.progress.reset("Preparando")
         threading.Thread(target=self.run, args=(target,), daemon=True).start()
         return True
 

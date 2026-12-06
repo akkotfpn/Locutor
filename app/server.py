@@ -24,6 +24,7 @@ import storage
 import voices
 
 import updater
+import usage
 
 VERSION = updater.current_version()
 WEB_DIR = Path(__file__).parent / "web"
@@ -157,7 +158,13 @@ def run_generation(engine: eng.Engine, p: dict, progress, cancel) -> dict:
         "speed": speed,
         "format": Path(real).suffix[1:],
         "duration": round(len(audio) / eng.SR, 2),
+        "has_timings": bool(words),
     })
+    if words:  # tempos das palavras para a leitura sincronizada no app
+        tdir = storage.data_dir() / "timings"
+        tdir.mkdir(exist_ok=True)
+        (tdir / f"{entry['id']}.json").write_text(json.dumps(words, ensure_ascii=False),
+                                                  encoding="utf-8")
     return entry
 
 
@@ -253,6 +260,34 @@ def save_as(item_id: str) -> dict:
     storage.save_config({"last_save_dir": str(dest.parent)})
     entry = storage.update_history(item_id, updates) if updates else item
     return {"cancelled": False, "entry": entry}
+
+
+def active_tasks(app) -> list:
+    """Tarefas longas para a faixa de progresso no topo do app."""
+    out = []
+    g = app.gpu.status()
+    if g["state"] in ("running", "done", "error") and g["target"]:
+        out.append({"id": "gpu", "state": g["state"],
+                    "title": "Instalando motor da GPU" if g["target"] == "cuda" else "Instalando motor da CPU",
+                    "done_title": "Motor da GPU pronto!" if g["target"] == "cuda" else "Motor da CPU pronto!",
+                    "result": g["result"], **g["progress"]})
+    i = app.installer.status()
+    if i["state"] in ("running", "done", "error") and i["pack"]:
+        label = langpacks.PACKS[i["pack"]]["label"]
+        out.append({"id": f"lang-{i['pack']}", "state": i["state"],
+                    "title": f"Instalando suporte a {label}", "done_title": f"Suporte a {label} instalado!",
+                    "result": (i["log"] or [""])[-1], **i["progress"]})
+    u = app.updater
+    if u.state in ("running", "restart", "error"):
+        out.append({"id": "update", "state": {"restart": "done"}.get(u.state, u.state),
+                    "title": "Atualizando o Locutor", "done_title": "Atualização instalada!",
+                    "result": u.message, **u.progress.as_dict()})
+    e = app.engine
+    if e.state == "loading" and not any(t["state"] == "running" for t in out):
+        out.append({"id": "engine", "state": "running", "title": "Carregando o modelo de voz",
+                    "done_title": "", "result": "", "stage": e.message, "percent": None,
+                    "done": 0, "total": 0, "eta": None})
+    return out
 
 
 def lang_status(app) -> dict:
@@ -461,6 +496,19 @@ def make_handler(app: App):
                                        "setup": app.gpu.status()})
                 if path == "/api/langs":
                     return self._json(lang_status(app))
+                if path.startswith("/api/timings/"):
+                    f = storage.data_dir() / "timings" / (path.split("/")[3].replace(".", "") + ".json")
+                    words = json.loads(f.read_text(encoding="utf-8")) if f.exists() else []
+                    return self._json({"words": words})
+                if path == "/api/usage":
+                    e = app.engine
+                    return self._json({"cpu": usage.cpu_percent(), "cpu_name": usage.cpu_name(),
+                                       "gpu": usage.gpu_usage() if e.device == "cuda" else None,
+                                       "device": e.device,
+                                       "device_name": e.device_name,
+                                       "short": usage.short_name(e.device_name)})
+                if path == "/api/tasks":
+                    return self._json({"tasks": active_tasks(app)})
                 if path == "/api/diag":
                     return self._json(diagnostics(app))
                 if path == "/api/selftest.wav":

@@ -1,5 +1,6 @@
 "use strict";
 // ======================================================================== base
+const pageOpened = Date.now();
 const params = new URLSearchParams(location.search);
 const TOKEN = params.get("t") || sessionStorage.getItem("locutor-token") || "";
 sessionStorage.setItem("locutor-token", TOKEN);
@@ -127,7 +128,9 @@ function updateStats() {
   const speed = parseFloat(state.config.speed || 1);
   $("#stat-words").textContent = m.cjk > m.words ? `${m.cjk} ideogramas/kana` : `${m.words} palavra${m.words === 1 ? "" : "s"}`;
   $("#stat-chars").textContent = `${t.length} caracteres`;
-  $("#stat-dur").textContent = `~${fmtDur(m.seconds / speed)}`;
+  const pauses = [...t.matchAll(/\[\s*(?:pausa|pause)(?:\s+([\d.,]+)\s*s?)?\s*\]/gi)].reduce((acc, x) => acc + (x[1] ? parseFloat(x[1].replace(",", ".")) || 0.8 : 0.8), 0);
+  $("#stat-dur").textContent = `~${fmtDur(m.seconds / speed + pauses)}`;
+  updateWelcome();
   localStorage.setItem("locutor-draft", text.value);
   checkLangMismatch();
 }
@@ -149,6 +152,28 @@ function checkLangMismatch() {
 let dismissedLang = null;
 text.addEventListener("input", updateStats);
 $("#btn-clear").onclick = () => { text.value = ""; updateStats(); text.focus(); };
+$("#btn-pause").onclick = () => {
+  const s = text.selectionStart ?? text.value.length;
+  const before = text.value.slice(0, s);
+  const ins = `${/\s$/.test(before) || !before ? "" : " "}[pausa 1s] `;
+  text.setRangeText(ins, s, text.selectionEnd ?? s, "end");
+  text.focus();
+  updateStats();
+  toast("Pausa inserida — mude o número para ajustar (ex.: [pausa 2.5s]).");
+};
+["dragenter", "dragover"].forEach((ev) => text.addEventListener(ev, (e) => {
+  if ([...(e.dataTransfer?.items || [])].some((i) => i.kind === "file")) { e.preventDefault(); text.classList.add("dragover"); }
+}));
+["dragleave", "drop"].forEach((ev) => text.addEventListener(ev, () => text.classList.remove("dragover")));
+text.addEventListener("drop", async (e) => {
+  const f = [...(e.dataTransfer?.files || [])].find((x) => /\.txt$/i.test(x.name) || x.type === "text/plain");
+  if (!f) return;
+  e.preventDefault();
+  text.value = await f.text();
+  if (!$("#name").value) $("#name").value = f.name.replace(/\.txt$/i, "");
+  updateStats();
+  toast(`Texto de "${f.name}" carregado.`);
+});
 $("#btn-open-txt").onclick = () => $("#txt-input").click();
 $("#txt-input").onchange = async (e) => {
   const f = e.target.files[0];
@@ -246,6 +271,7 @@ async function installPack(pack) {
     refreshLangs.wasRunning = true;
     renderLangPack();
     setTimeout(refreshLangs, 800);
+    setTimeout(pollTasks, 300);
     renderBatch();
     toast(`Instalando o suporte a ${state.langs.packs[pack].label}… acompanhe na aba Narrar.`, false, 5000);
   } catch (err) { toast(err.message, true); }
@@ -355,7 +381,9 @@ function generationParams(extra = {}) {
 }
 
 let mainJob = null;
+const jobStart = {};
 async function generate() {
+  askNotifyPermission();
   if (!text.value.trim()) { toast("Escreva o texto da narração primeiro.", true); text.focus(); return; }
   if (packNeededFor(state.config.voice)) { toast("Instale o pacote de idioma dessa voz primeiro (aviso na lista de vozes).", true, 5000); return; }
   try {
@@ -413,6 +441,64 @@ function showResult(entry) {
   $("#result-file").textContent = entry.file;
   $("#btn-result-folder").onclick = () => api("/api/open", { id: entry.id });
   $("#btn-result-save").onclick = () => saveAs(entry.id);
+  loadKaraoke(entry);
+}
+
+// ============================================================ leitura sincronizada
+let karaokeWords = [];
+async function loadKaraoke(entry) {
+  const box = $("#karaoke");
+  karaokeWords = [];
+  box.classList.add("hidden");
+  if (!entry.has_timings) return;
+  try {
+    const { words } = await api(`/api/timings/${entry.id}`);
+    karaokeWords = words || [];
+  } catch (_) { return; }
+  if (!karaokeWords.length) return;
+  box.innerHTML = karaokeWords.map((w, i) => `<span data-i="${i}">${esc(w.w)}</span>`).join(" ");
+  box.classList.remove("hidden");
+}
+$("#karaoke").addEventListener("click", (e) => {
+  const sp = e.target.closest("span[data-i]");
+  if (!sp) return;
+  const a = $("#result-audio");
+  a.currentTime = karaokeWords[+sp.dataset.i].s;
+  a.play();
+});
+let karaokeLast = -1;
+function karaokeTick() {
+  const a = $("#result-audio");
+  if (karaokeWords.length && !$("#karaoke").classList.contains("hidden")) {
+    const t = a.currentTime;
+    let idx = -1;
+    for (let i = 0; i < karaokeWords.length; i++) { if (karaokeWords[i].s <= t + 0.03) idx = i; else break; }
+    if (idx !== karaokeLast) {
+      const spans = $$("#karaoke span");
+      spans.forEach((s, i) => { s.classList.toggle("past", i < idx); s.classList.toggle("now", i === idx); });
+      const cur = spans[idx];
+      if (cur) {
+        const box = $("#karaoke");
+        const top = cur.offsetTop - box.offsetTop;
+        if (top < box.scrollTop || top > box.scrollTop + box.clientHeight - 40) box.scrollTop = top - 40;
+      }
+      karaokeLast = idx;
+    }
+  }
+  if (!a.paused) requestAnimationFrame(karaokeTick);
+}
+$("#result-audio").addEventListener("play", () => requestAnimationFrame(karaokeTick));
+$("#result-audio").addEventListener("seeked", () => { karaokeLast = -2; requestAnimationFrame(karaokeTick); });
+
+// ============================================================ notificações
+function notify(title, body) {
+  if (document.hasFocus() || !("Notification" in window)) return;
+  try {
+    if (Notification.permission === "granted") new Notification(title, { body, icon: "icon.png" });
+  } catch (_) { /* sem notificações */ }
+}
+function askNotifyPermission() {
+  try { if ("Notification" in window && Notification.permission === "default") Notification.requestPermission(); } catch (_) { /* ok */ }
 }
 
 async function saveAs(id) {
@@ -447,12 +533,22 @@ async function pollJobs() {
   const mj = jobs.find((j) => j.id === mainJob);
   if (mj) {
     if (mj.status === "queued") setProgress(0, "Na fila…");
-    if (mj.status === "running") setProgress(mj.progress, state.engineState === "loading" ? "Carregando modelo…" : `Gerando… ${Math.round(mj.progress * 100)}%`);
+    if (mj.status === "running") {
+      if (!jobStart[mj.id] && mj.progress > 0) jobStart[mj.id] = { t: Date.now(), p: mj.progress };
+      let eta = "";
+      const js = jobStart[mj.id];
+      if (js && mj.progress > js.p + 0.02 && mj.progress < 1) {
+        const rate = (mj.progress - js.p) / ((Date.now() - js.t) / 1000);
+        eta = ` · ~${fmtDur(Math.max(1, (1 - mj.progress) / rate))} restantes`;
+      }
+      setProgress(mj.progress, state.engineState === "loading" ? "Carregando modelo…" : `Gerando… ${Math.round(mj.progress * 100)}%${eta}`);
+    }
     if (["done", "error", "cancelled"].includes(mj.status)) {
       $("#btn-generate").disabled = false;
       $("#progress-wrap").classList.add("hidden");
       if (mj.status === "done") {
         showResult(mj.result);
+        notify("Narração pronta! 🎙️", `${mj.result.name} · ${fmtDur(mj.result.duration)}`);
         lastResultId = mj.result.id;
         if (state.config.ask_save) saveAs(mj.result.id); else toast("Narração pronta! 🎉");
       }
@@ -537,6 +633,7 @@ $("#btn-batch-folder").onclick = () => {
 };
 $("#btn-batch-clear").onclick = () => { batch.length = 0; renderBatch(); };
 $("#btn-batch-run").onclick = async () => {
+  askNotifyPermission();
   const pending = batch.filter((b) => !b.job && !packNeededFor(b.voice));
   if (!pending.length) { toast("Instale os pacotes de idioma pendentes primeiro.", true); return; }
   let outDir = null;
@@ -579,7 +676,7 @@ function updateBatchStatus(jobs) {
     }
   }
   const running = batch.some((b) => b.job && !["done", "error", "cancelled"].includes(jobs.find((x) => x.id === b.job)?.status));
-  if (batchRunning && !running) { batchRunning = false; changed = true; if (batch.some((b) => b.entry)) toast("Lote concluído! 🎉"); }
+  if (batchRunning && !running) { batchRunning = false; changed = true; if (batch.some((b) => b.entry)) { toast("Lote concluído! 🎉"); notify("Lote concluído! 🎉", `${batch.filter((b) => b.entry).length} narrações prontas`); } }
   if (changed) renderBatch();
 }
 
@@ -692,7 +789,7 @@ async function loadGpu(refresh = false) {
     </div>
     ${note ? `<div class="gpu-note">${note}</div>` : ""}
     ${running ? `<div>⏳ Instalando… pode levar vários minutos.</div>` : ""}
-    ${g.setup.state === "done" ? `<div>✅ ${esc(g.setup.result)} <button class="primary small-btn" id="btn-gpu-restart">🔄 Reiniciar o Locutor</button></div>` : ""}
+    ${g.setup.state === "done" ? (g.device === (g.setup.target === "cuda" ? "cuda" : "cpu") ? `<div>✅ ${esc(g.setup.result)}</div>` : `<div>✅ ${esc(g.setup.result)} <button class="primary small-btn" id="btn-gpu-restart">🔄 Reiniciar o Locutor</button></div>`) : ""}
     ${g.setup.state === "error" ? `<div class="gpu-note">❌ ${esc(g.setup.result)}</div>` : ""}`;
   $$(".gpu-box").forEach((b) => (b.innerHTML = html));
   $$(".gpu-log").forEach((log) => {
@@ -780,7 +877,8 @@ async function refreshState() {
     state.engineState = e.state;
     const pill = $("#engine-pill");
     pill.className = `pill ${e.state}`;
-    pill.textContent = { ready: `● Pronto · ${e.device.toUpperCase()}`, loading: "● Carregando modelo…", error: "● Erro no motor", idle: "● Iniciando…" }[e.state] + (e.fake ? " (teste)" : "");
+    const dev = e.short_name || e.device.toUpperCase();
+    pill.textContent = { ready: `● Pronto · ${e.device === "cuda" ? "🎮 " : "🧠 "}${dev}`, loading: "● Carregando modelo…", error: "● Erro no motor", idle: "● Iniciando…" }[e.state] + (e.fake ? " (teste)" : "");
     pill.title = e.message || "";
     $("#engine-info").textContent = `${e.device.toUpperCase()}${e.fake ? " (modo de teste)" : ""}`;
     $("#app-version").textContent = s.version;
@@ -811,6 +909,7 @@ $("#update-chip").onclick = async (e) => {
   if (chip.dataset.mode === "restart") return restartApp();
   if (!confirm("Baixar e instalar a versão nova do Locutor agora?\n\nSuas configurações, histórico e narrações são mantidos.")) return;
   await api("/api/update/apply", {});
+  setTimeout(pollTasks, 300);
   chip.textContent = "⏳ Atualizando…";
   setTimeout(checkUpdate, 1500);
 };
@@ -835,6 +934,149 @@ $("#btn-check-update").onclick = async () => {
   else if (!u.available && u.state === "idle") toast(u.latest ? `Você já está na versão mais recente (${u.current}).` : "Sem acesso ao GitHub agora.");
 };
 
+// ======================================================================= boas-vindas
+const SAMPLES = {
+  en: "Your phone has a secret button on the back. [pausa 0.5s] On iPhone, go to Settings, Accessibility, Touch, Back Tap. Now just tap the back of your phone twice. No buttons needed!",
+  p: "Você sabia que o seu celular tem um botão secreto na parte de trás? [pausa 0.5s] É só ativar o toque duplo nas configurações. Pronto: sem precisar de botão nenhum!",
+  e: "¿Sabías que tu teléfono tiene un botón secreto en la parte de atrás? [pausa 0.5s] Solo activa el doble toque en los ajustes. ¡Listo, sin botones!",
+  f: "Savais-tu que ton téléphone cache un bouton secret au dos ? [pausa 0.5s] Active simplement le double appui dans les réglages. Et voilà, sans aucun bouton !",
+  i: "Sapevi che il tuo telefono ha un pulsante segreto sul retro? [pausa 0.5s] Basta attivare il doppio tocco nelle impostazioni. Fatto, senza pulsanti!",
+};
+function updateWelcome() {
+  const hide = localStorage.getItem("locutor-welcome-off") || text.value.trim().length > 0;
+  $("#welcome").classList.toggle("hidden", !!hide);
+}
+$("#btn-welcome-close").onclick = () => { localStorage.setItem("locutor-welcome-off", "1"); updateWelcome(); };
+$("#btn-sample").onclick = () => {
+  const fam = famOf((state.config.voice || "a")[0]);
+  text.value = SAMPLES[fam] || SAMPLES.en;
+  if (!SAMPLES[fam]) selectVoice(voiceForLang("en"));
+  updateStats();
+  text.focus();
+};
+
+// ======================================================================= comparar vozes
+let comparing = false;
+$("#btn-compare").onclick = async () => {
+  if (comparing) { comparing = false; state.player.pause(); return; }
+  const favs = (state.config.favorites || []).filter((id) => voiceById(id) && !packNeededFor(id));
+  if (favs.length < 2) { toast("Favorite pelo menos 2 vozes (☆) para comparar.", true); return; }
+  comparing = true;
+  $("#btn-compare").textContent = "⏹️ Parar";
+  const custom = text.value.trim() ? firstSnippet(text.value, 140) : null;
+  for (const id of favs) {
+    if (!comparing) break;
+    $$(".voice").forEach((r) => r.classList.toggle("comparing", r.dataset.id === id));
+    try {
+      const blob = custom
+        ? await api("/api/speak", { text: custom, voice: id, speed: state.config.speed })
+        : await api(`/api/preview/${id}?speed=${parseFloat(state.config.speed || 1).toFixed(2)}`);
+      if (!comparing) break;
+      toast(`🔊 ${voiceLabel(id)}`, false, 2500);
+      await playBlob(blob);
+      await new Promise((res) => { state.player.onended = res; state.player.onpause = res; });
+      await new Promise((res) => setTimeout(res, 350));
+    } catch (e) { toast(e.message, true); break; }
+  }
+  comparing = false;
+  state.player.onended = state.player.onpause = null;
+  $$(".voice").forEach((r) => r.classList.remove("comparing"));
+  $("#btn-compare").textContent = "🔁 Comparar favoritas";
+};
+
+// ======================================================================= tamanho da tela
+function applyZoom(z) {
+  z = Math.min(160, Math.max(80, Math.round(z / 10) * 10));
+  document.body.style.zoom = z / 100;
+  $("#zoom-val").textContent = `${z}%`;
+  $("#ui_zoom").value = z;
+  positionTaskbar();
+  return z;
+}
+$("#ui_zoom").addEventListener("input", (e) => saveConfig({ ui_zoom: applyZoom(+e.target.value) }));
+document.addEventListener("keydown", (e) => {
+  if (!e.ctrlKey) return;
+  const z = state.config.ui_zoom || 100;
+  if (e.key === "+" || e.key === "=") { e.preventDefault(); saveConfig({ ui_zoom: applyZoom(z + 10) }); }
+  if (e.key === "-") { e.preventDefault(); saveConfig({ ui_zoom: applyZoom(z - 10) }); }
+  if (e.key === "0") { e.preventDefault(); saveConfig({ ui_zoom: applyZoom(100) }); }
+});
+
+// ======================================================================= medidores
+async function pollUsage() {
+  const box = $("#meters");
+  if (!state.config.show_meters) { box.classList.add("hidden"); return; }
+  if (!document.hidden) {
+    try {
+      const u = await api("/api/usage");
+      const cpuName = u.device === "cuda" ? (u.cpu_name || "") : (u.device_name || u.cpu_name || "");
+      const shortCpu = cpuName.replace(/\((R|TM)\)/gi, "").replace(/\b(AMD|Intel|Core|Processor|CPU)\b|\d+-Core|\d+th Gen/gi, "").replace(/\s+/g, " ").trim();
+      let html = `<span class="meter" title="${esc(cpuName)}">🧠 ${esc(shortCpu)} <span class="mbar"><div style="width:${u.cpu ?? 0}%"></div></span><b>${Math.round(u.cpu ?? 0)}%</b></span>`;
+      if (u.gpu) {
+        const g = u.gpu;
+        html += `<span class="meter gpu" title="${esc(u.device_name)}">🎮 ${esc(u.short)} <span class="mbar"><div style="width:${g.util}%"></div></span><b>${Math.round(g.util)}%</b> <span>${(g.mem_used / 1024).toFixed(1)}/${(g.mem_total / 1024).toFixed(0)} GB</span></span>`;
+      }
+      box.innerHTML = html;
+      box.classList.remove("hidden");
+    } catch (_) { /* tenta de novo */ }
+  }
+  setTimeout(pollUsage, 2000);
+}
+
+// ======================================================================= faixa de tarefas
+const seenDone = new Set();
+let taskTimer = null;
+function positionTaskbar() {
+  const h = $(".topbar").getBoundingClientRect().height;
+  $("#taskbar").style.top = `${h}px`;
+}
+function fmtBytes(n) {
+  if (!n) return "0 MB";
+  return n >= 1e9 ? `${(n / 1e9).toFixed(2).replace(".", ",")} GB` : `${Math.round(n / 1e6)} MB`;
+}
+async function pollTasks() {
+  clearTimeout(taskTimer);
+  let tasks = [];
+  try { ({ tasks } = await api("/api/tasks")); } catch (_) { taskTimer = setTimeout(pollTasks, 3000); return; }
+  const running = tasks.find((t) => t.state === "running");
+  const finished = tasks.find((t) => t.state !== "running" && !seenDone.has(`${t.id}:${t.state}:${t.result}`));
+  const bar = $("#taskbar");
+  const t = running || finished;
+  if (!t) {
+    bar.classList.add("hidden");
+  } else {
+    bar.classList.remove("hidden", "done", "error");
+    positionTaskbar();
+    const fill = $("#tb-fill");
+    if (t.state === "running") {
+      $("#tb-icon").textContent = t.id === "gpu" ? "🎮" : t.id === "update" ? "⬆️" : t.id === "engine" ? "🧠" : "🌐";
+      $("#tb-title").textContent = t.title;
+      const pct = t.percent;
+      $("#tb-pct").textContent = pct != null ? `${Math.floor(pct * 100)}%` : "";
+      fill.classList.toggle("indeterminate", pct == null);
+      fill.style.width = pct != null ? `${pct * 100}%` : "";
+      const parts = [t.stage];
+      if (t.total) parts.push(`${fmtBytes(t.done)} de ${fmtBytes(t.total)}`);
+      if (t.eta) parts.push(`~${fmtDur(t.eta)} restantes`);
+      $("#tb-detail").textContent = parts.filter(Boolean).join(" · ");
+    } else {
+      bar.classList.add(t.state === "done" ? "done" : "error");
+      $("#tb-icon").textContent = t.state === "done" ? "✅" : "❌";
+      $("#tb-title").textContent = t.state === "done" ? t.done_title : `${t.title} — falhou`;
+      $("#tb-pct").textContent = t.state === "done" ? "100%" : "";
+      fill.classList.remove("indeterminate");
+      fill.style.width = t.state === "done" ? "100%" : "0";
+      $("#tb-detail").textContent = t.result || "";
+      const key = `${t.id}:${t.state}:${t.result}`;
+      setTimeout(() => { seenDone.add(key); pollTasks(); }, t.state === "done" ? 7000 : 15000);
+      if (t.state === "done") notify(t.done_title, t.result || "");
+      if (t.id === "engine" || t.id === "gpu") refreshState();
+      return;
+    }
+  }
+  taskTimer = setTimeout(pollTasks, running ? 800 : 4000);
+}
+
 // ======================================================================= início
 async function init() {
   const [s, v, l] = await Promise.all([api("/api/state"), api("/api/voices"), api("/api/langs")]);
@@ -848,7 +1090,13 @@ async function init() {
   bindRange("speed", parseFloat);
   bindRange("pause_ms", (x) => parseInt(x, 10));
   bindRange("mix_weight", (x) => parseInt(x, 10));
-  ["srt", "words_json", "normalize", "mix_enabled", "ask_save"].forEach(bindCheck);
+  ["srt", "words_json", "normalize", "mix_enabled", "ask_save", "show_meters"].forEach(bindCheck);
+  $("#show_meters").addEventListener("change", () => setTimeout(pollUsage, 100));
+  applyZoom(state.config.ui_zoom || 100);
+  // tarefas que já existiam antes da janela abrir (ex.: GPU instalando depois de reiniciar)
+  (await api("/api/tasks")).tasks.filter((t) => t.state !== "running").forEach((t) => {
+    seenDone.add(`${t.id}:${t.state}:${t.result}`);
+  });
   if (l.install.state === "running") { refreshLangs.wasRunning = true; setTimeout(refreshLangs, 1000); }
   $("#mix-box").classList.toggle("hidden", !state.config.mix_enabled);
   const fmt = $("#format");
@@ -857,6 +1105,9 @@ async function init() {
   updateStats();
   refreshState();
   checkUpdate();
+  pollTasks();
+  pollUsage();
+  updateWelcome();
   if (sessionStorage.getItem("locutor-open-settings")) {
     sessionStorage.removeItem("locutor-open-settings");
     $("#btn-settings").click();

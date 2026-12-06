@@ -18,6 +18,12 @@ Interface simples em cima do <a href="https://github.com/hexgrad/kokoro">Kokoro-
 - **Legendas automáticas (.srt)** com o tempo real de cada palavra (vozes em inglês).
 - **Tempos das palavras (.json)** — útil para sincronizar legendas animadas em editores de vídeo.
 - **Dicionário de pronúncia** — ensine como falar siglas e nomes difíceis (ex.: `btop` → `bee top`).
+- **Leitura sincronizada** — ao ouvir o resultado, a palavra falada fica destacada; clique numa palavra para pular até ela (vozes em inglês).
+- **Pausas no texto** — botão ⏸️ Pausa ou escreva `[pausa 1.5s]` onde quiser um respiro.
+- **Comparar favoritas** — toca o mesmo trecho com cada voz favorita, uma depois da outra.
+- **Faixa de progresso** no topo para instalações e atualizações (porcentagem, MB e tempo restante) e **medidores de CPU/GPU**.
+- **Notificação do Windows** quando uma narração ou lote termina com o app em segundo plano.
+- **Tamanho da interface** ajustável (⚙️ ou `Ctrl +` / `Ctrl −`) — ótimo em monitores ultrawide e 4K.
 - **Detecção de idioma** — se o texto estiver em português e a voz for inglesa, o app avisa e sugere a voz certa.
 - **Narração em lote** — arraste vários `.txt` e gere todos de uma vez; cada arquivo ganha a voz do idioma dele (dá para trocar).
 - **Atualização automática** — quando sai versão nova no GitHub, aparece um botão laranja no topo: um clique baixa, instala e reinicia.

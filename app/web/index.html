@@ -17,21 +17,41 @@
     <button class="tab" data-tab="historico">🕘 Histórico</button>
   </nav>
   <div class="top-right">
+    <div id="meters" class="meters hidden" title="Uso do processador e da placa de vídeo"></div>
     <button id="update-chip" class="pill update hidden"></button>
     <button id="engine-pill" class="pill" title="Diagnóstico do motor">…</button>
     <button id="btn-settings" class="icon-btn" title="Configurações">⚙️</button>
   </div>
 </header>
 
+<div id="taskbar" class="taskbar hidden">
+  <div class="tb-row">
+    <span id="tb-icon" class="tb-icon">⏳</span>
+    <div class="tb-text"><div id="tb-title" class="tb-title"></div><div id="tb-detail" class="tb-detail"></div></div>
+    <div id="tb-pct" class="tb-pct"></div>
+  </div>
+  <div class="tb-track"><div id="tb-fill" class="tb-fill"></div></div>
+</div>
+
 <main>
   <!-- ============================== NARRAR -->
   <section id="tab-narrar" class="page active">
     <div class="grid">
       <div class="col-main">
+        <div id="welcome" class="card welcome hidden">
+          <div class="card-head"><h2>👋 Bem-vindo ao Locutor!</h2><button id="btn-welcome-close" class="icon-btn" title="Fechar">✕</button></div>
+          <div class="steps">
+            <div class="step"><b>1</b><span>Escolha uma <b>voz</b> na lista ao lado — o ▶ toca uma prévia.</span></div>
+            <div class="step"><b>2</b><span>Escreva ou cole o <b>texto</b>. Use <b>⏸️ Pausa</b> para dar respiro.</span></div>
+            <div class="step"><b>3</b><span>Clique em <b>Gerar narração</b> e escolha onde salvar.</span></div>
+          </div>
+          <div class="row"><button id="btn-sample" class="primary">✨ Usar um texto de exemplo</button><span class="muted">Dica: <kbd>Ctrl+Enter</kbd> gera, <kbd>Ctrl +</kbd>/<kbd>Ctrl −</kbd> mudam o tamanho da tela.</span></div>
+        </div>
         <div class="card editor-card">
           <div class="card-head">
             <h2>Texto da narração</h2>
             <div class="head-actions">
+              <button id="btn-pause" class="ghost small" title="Insere uma pausa onde está o cursor. Ex.: [pausa 1s] ou [pausa 2.5s]">⏸️ Pausa</button>
               <button id="btn-open-txt" class="ghost small">📂 Abrir .txt</button>
               <button id="btn-clear" class="ghost small">Limpar</button>
             </div>
@@ -65,6 +85,7 @@
         <div id="result" class="card result hidden">
           <div class="card-head"><h2>✅ Pronto!</h2><span id="result-meta" class="muted"></span></div>
           <audio id="result-audio" controls></audio>
+          <div id="karaoke" class="karaoke hidden" title="Clique numa palavra para pular até ela"></div>
           <div class="row">
             <button id="btn-result-save" class="ghost">💾 Salvar como…</button>
             <button id="btn-result-folder" class="ghost">📁 Mostrar na pasta</button>
@@ -75,7 +96,7 @@
 
       <aside class="col-side">
         <div class="card">
-          <div class="card-head"><h2>Voz</h2><span id="current-voice" class="badge"></span></div>
+          <div class="card-head"><h2>Voz</h2><div class="head-actions"><button id="btn-compare" class="ghost small" title="Toca o começo do texto com cada voz favorita, uma depois da outra">🔁 Comparar favoritas</button><span id="current-voice" class="badge"></span></div></div>
           <div class="row">
             <select id="lang-filter" class="grow"></select>
           </div>
@@ -171,6 +192,10 @@
       <div class="gpu-box"><span class="muted">Verificando o hardware…</span></div>
       <pre class="gpu-log hidden"></pre>
     </div>
+    <label class="field">Tamanho da interface <b id="zoom-val">100%</b>
+      <input id="ui_zoom" type="range" min="80" max="160" step="10">
+    </label>
+    <label class="switch"><input type="checkbox" id="show_meters"> Mostrar uso de processador e placa de vídeo no topo</label>
     <label class="switch"><input type="checkbox" id="ask_save"> Perguntar onde salvar quando a narração terminar</label>
     <p class="muted small-text">Se desmarcar, tudo vai direto para a pasta acima.</p>
     <p class="muted small-text">Motor: <span id="engine-info"></span> · Versão <span id="app-version"></span> · <button id="btn-check-update" class="ghost small">Procurar atualização</button></p>

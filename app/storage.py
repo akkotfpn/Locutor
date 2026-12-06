@@ -41,6 +41,8 @@ DEFAULT_CONFIG = {
     "check_updates": True,
     "device": "auto",          # auto | cpu  (auto usa a placa NVIDIA se o PyTorch com CUDA estiver instalado)
     "pending_gpu": None,       # troca de CPU/GPU agendada para o próximo início
+    "ui_zoom": 100,
+    "show_meters": True,
     "ask_save": True,          # perguntar onde salvar quando a narração termina
     "last_save_dir": "",
 }
@@ -182,6 +184,11 @@ def delete_history(item_id: str, delete_files: bool = False) -> bool:
             else:
                 keep.append(h)
         _write(data_dir() / "history.json", keep)
+    if removed:
+        try:
+            os.remove(data_dir() / "timings" / f"{item_id}.json")
+        except OSError:
+            pass
     if removed and delete_files:
         for key in ("file", "srt", "words"):
             p = removed.get(key)

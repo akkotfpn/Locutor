@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 
+import tasks
 from engine import FAKE
 
 log = logging.getLogger("locutor.langpacks")
@@ -38,9 +39,11 @@ class Installer:
         self.pack = None
         self.lines = []
         self._lock = threading.Lock()
+        self.progress = tasks.Progress()
 
     def status(self) -> dict:
-        return {"state": self.state, "pack": self.pack, "log": self.lines[-14:]}
+        return {"state": self.state, "pack": self.pack, "log": self.lines[-14:],
+                "progress": self.progress.as_dict()}
 
     def _say(self, line: str):
         line = line.rstrip()
@@ -73,19 +76,23 @@ class Installer:
         try:
             self._say(f"Instalando o suporte a {spec['label']}…")
             if FAKE:
-                for i in range(4):
-                    time.sleep(0.4)
-                    self._say(f"(teste) passo {i + 1}/4")
+                self.progress.reset("Baixando misaki (teste)")
+                for i in range(20):
+                    time.sleep(0.15)
+                    self.progress.set((i + 1) * 5_000_000, 100_000_000)
+                self.progress.reset("Instalando os arquivos")
+                time.sleep(0.5)
                 _fake_installed.add(pack)
             else:
-                code = self._cmd(["-m", "pip", "install", "--disable-pip-version-check",
-                                  *spec["pip"]])
+                self.progress.reset("Preparando")
+                code = tasks.run_pip(["install", *spec["pip"]], self._say, self.progress)
                 if code != 0:
                     raise RuntimeError(f"o pip terminou com erro ({code})")
                 for post in spec["post"]:
                     if importlib.util.find_spec(post[1]) is None:
                         continue
                     self._say("Baixando o dicionário do idioma (pode demorar)…")
+                    self.progress.reset("Baixando o dicionário do idioma")
                     if self._cmd(post) != 0:
                         self._say("Aviso: o download do dicionário falhou; tentarei usar a versão leve.")
                 importlib.invalidate_caches()
