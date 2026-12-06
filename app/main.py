@@ -129,6 +129,8 @@ def main():
     url = f"http://127.0.0.1:{port}/?t={app.token}"
     log.info("Locutor rodando em %s", url)
     threading.Thread(target=app.warmup, daemon=True, name="warmup").start()
+    import launcher_build
+    threading.Thread(target=launcher_build.ensure, daemon=True, name="exe").start()
 
     if args.no_window:
         print(url, flush=True)

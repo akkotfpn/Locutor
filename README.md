@@ -28,14 +28,14 @@ Interface simples em cima do <a href="https://github.com/hexgrad/kokoro">Kokoro-
 
 ## 📥 Como instalar (Windows 10/11)
 
-1. Baixe o projeto: **[Locutor (ZIP)](https://github.com/akkotfpn/Locutor/archive/refs/heads/main.zip)** e extraia numa pasta fixa (ex.: `Documentos\Locutor`).
+1. Baixe o projeto: **[Locutor (ZIP)](https://github.com/akkotfpn/Locutor/archive/refs/heads/main.zip)** e extraia numa pasta fixa (ex.: `Documentos\Locutor` ou `C:\Locutor`).
 2. Dê dois cliques em **`Locutor.bat`**.
 
 Na primeira vez ele instala tudo sozinho: o Python (se você não tiver), o motor de voz e o modelo (~330 MB). Isso leva alguns minutos e só acontece uma vez. No final, ele cria atalhos do **Locutor** na Área de Trabalho e no Menu Iniciar.
 
-Depois é só abrir pelo atalho. O app abre numa janela própria.
+Depois é só abrir pelo atalho ou pelo **`Locutor.exe`**, que o instalador gera na pasta (um inicializador leve, compilado no seu PC com o .NET que já vem no Windows). O app abre numa janela própria, sem console.
 
-> Os áudios ficam em `Downloads\Locutor` (dá para trocar em ⚙️ Configurações).
+> Por padrão o app pergunta onde salvar cada narração; a pasta padrão é `Downloads\Narrações Locutor` (dá para trocar em ⚙️ Configurações).
 
 ## 🧩 Dicas
 
@@ -76,6 +76,7 @@ app/
   setup_models.py  baixa o modelo na instalação
   web/             interface (HTML/CSS/JS puro, sem build)
 Locutor.bat        instalador + inicializador para Windows
+tools/Launcher.cs  código do Locutor.exe (compilado na instalação com o csc do .NET Framework)
 ```
 
 Rodar sem a janela: `python app/main.py --no-window --port 8765`.

@@ -50,6 +50,7 @@ echo  [4/4] Baixando o modelo de voz...
 "%VPY%" app\setup_models.py
 
 echo ok> "%VENV%\.instalado"
+"%VPY%" app\launcher_build.py >nul 2>&1
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\criar_atalhos.ps1" >nul 2>&1
 echo.
 echo  Instalacao concluida! Criei atalhos na Area de Trabalho e no Menu Iniciar.
@@ -62,7 +63,11 @@ if not exist "%VPYW%" (
   echo  Ambiente incompleto. Rode o Locutor.bat de novo para reinstalar.
   goto fail
 )
-start "" "%VPYW%" "%~dp0app\main.py"
+if exist "%~dp0Locutor.exe" (
+  start "" "%~dp0Locutor.exe"
+) else (
+  start "" "%VPYW%" "%~dp0app\main.py"
+)
 exit /b 0
 
 :findpython

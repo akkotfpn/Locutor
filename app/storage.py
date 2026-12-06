@@ -14,8 +14,11 @@ def data_dir() -> Path:
     return d
 
 
+APP_ROOT = Path(__file__).resolve().parent.parent
+
+
 def default_output_dir() -> str:
-    return str(Path.home() / "Downloads" / "Locutor")
+    return str(Path.home() / "Downloads" / "Narrações Locutor")
 
 
 DEFAULT_CONFIG = {
@@ -84,6 +87,13 @@ def load_config() -> dict:
     with _lock:
         cfg = dict(DEFAULT_CONFIG)
         cfg.update(_read(data_dir() / "config.json", {}))
+        # não misturar as narrações com os arquivos do próprio app
+        try:
+            if Path(cfg["output_dir"]).resolve() == APP_ROOT:
+                cfg["output_dir"] = default_output_dir()
+                _write(data_dir() / "config.json", cfg)
+        except OSError:
+            pass
         return cfg
 
 
