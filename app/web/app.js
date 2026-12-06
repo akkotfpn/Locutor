@@ -675,8 +675,7 @@ $("#btn-settings").onclick = () => { $("#output_dir").value = state.config.outpu
 // ============================================================ CPU ou placa de vídeo
 async function loadGpu(refresh = false) {
   let g;
-  try { g = await api(`/api/gpu${refresh ? "?refresh=1" : ""}`); } catch (e) { $("#gpu-box").textContent = e.message; return; }
-  const box = $("#gpu-box");
+  try { g = await api(`/api/gpu${refresh ? "?refresh=1" : ""}`); } catch (e) { $$(".gpu-box").forEach((b) => (b.textContent = e.message)); return; }
   const running = g.setup.state === "running";
   const onGpu = g.device === "cuda";
   const nv = g.nvidia;
@@ -684,7 +683,7 @@ async function loadGpu(refresh = false) {
   if (!nv && g.amd) note = "⚠️ Placas AMD Radeon ainda não são suportadas pelo motor de voz no Windows. O Locutor usa o processador — e o modelo é leve, gera mais rápido que o tempo real.";
   else if (!nv) note = "Nenhuma placa NVIDIA encontrada: o Locutor usa o processador.";
   else if (g.amd) note = "Placa AMD também encontrada — só a NVIDIA pode acelerar o motor de voz.";
-  box.innerHTML = `
+  const html = `
     <div>Agora: <b>${onGpu ? "🎮 Placa de vídeo (CUDA)" : "🧠 Processador (CPU)"}</b>${g.torch ? ` <span class="muted">· PyTorch ${esc(g.torch.version)}${g.torch.cuda ? ` + CUDA ${esc(g.torch.cuda)}` : ""}</span>` : ""}</div>
     <div class="muted">Placas: ${esc((g.gpus || []).join(", ") || "não identificadas")}</div>
     <div class="gpu-modes">
@@ -695,26 +694,29 @@ async function loadGpu(refresh = false) {
     ${running ? `<div>⏳ Instalando… pode levar vários minutos.</div>` : ""}
     ${g.setup.state === "done" ? `<div>✅ ${esc(g.setup.result)} <button class="primary small-btn" id="btn-gpu-restart">🔄 Reiniciar o Locutor</button></div>` : ""}
     ${g.setup.state === "error" ? `<div class="gpu-note">❌ ${esc(g.setup.result)}</div>` : ""}`;
-  const log = $("#gpu-log");
-  log.classList.toggle("hidden", !g.setup.log.length);
-  log.textContent = g.setup.log.join("\n");
-  log.scrollTop = log.scrollHeight;
+  $$(".gpu-box").forEach((b) => (b.innerHTML = html));
+  $$(".gpu-log").forEach((log) => {
+    log.classList.toggle("hidden", !g.setup.log.length);
+    log.textContent = g.setup.log.join("\n");
+    log.scrollTop = log.scrollHeight;
+  });
   if (running) setTimeout(loadGpu, 1500);
 }
-$("#gpu-box").addEventListener("click", async (e) => {
+$$(".gpu-box").forEach((box) => box.addEventListener("click", onGpuClick));
+async function onGpuClick(e) {
   if (e.target.closest("#btn-gpu-restart")) { restartApp(); return; }
   const btn = e.target.closest(".gpu-mode");
   if (!btn || btn.disabled || btn.classList.contains("active")) return;
   const target = btn.dataset.target;
   if (target === "cuda" && !confirm("Ativar a placa de vídeo NVIDIA?\n\nNa primeira vez o Locutor baixa o PyTorch com CUDA (~3 GB). Você pode continuar usando o app enquanto isso.")) return;
   const r = await api("/api/gpu/setup", { target });
-  if (r.switched) { toast(target === "cpu" ? "Usando o processador." : "Usando a placa de vídeo."); refreshState(); setTimeout(() => loadGpu(), 600); return; }
+  if (r.switched) { toast(target === "cpu" ? "Usando o processador." : "Usando a placa de vídeo."); setTimeout(() => { loadGpu(); refreshState(); }, 1200); return; }
   if (r.restart) {
     toast("O Locutor vai reiniciar e instalar o suporte à placa de vídeo. Acompanhe em ⚙️ Configurações.", false, 8000);
     sessionStorage.setItem("locutor-open-settings", "1");
     restartApp();
   }
-});
+}
 $("#btn-settings-close").onclick = () => $("#settings").classList.add("hidden");
 $("#settings").addEventListener("click", (e) => { if (e.target.id === "settings") $("#settings").classList.add("hidden"); });
 $("#output_dir").addEventListener("change", (e) => saveConfig({ output_dir: e.target.value.trim() }));
@@ -735,10 +737,11 @@ async function openDiag() {
   st.className = `diag-status ${e.state}`;
   st.textContent = { ready: "✅ Motor pronto", loading: "⏳ Carregando o modelo…", idle: "⏸️ Motor ainda não carregado", error: "❌ Erro no motor" }[e.state] + (e.message ? `\n${e.message}` : "");
   const rows = [
-    ["Locutor", d.version], ["Processamento", `${e.device.toUpperCase()}${d.cuda ? ` · ${d.cuda}` : ""}${e.fake ? " (modo de teste)" : ""}`],
+    ["Locutor", d.version],
     ["Python", d.python], ["Kokoro", d.kokoro || "não instalado"], ["Misaki", d.misaki || "—"],
     ["PyTorch", d.torch || "não instalado"], ["SoundFile", d.soundfile || "—"], ["Dados", d.data_dir],
   ];
+  loadGpu();
   $("#diag-body").innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join("");
 }
 $("#engine-pill").onclick = openDiag;
