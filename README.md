@@ -6,42 +6,50 @@ Interface simples em cima do <a href="https://github.com/hexgrad/kokoro">Kokoro-
 
 <p align="center"><img src="assets/screenshot.png" width="860" alt="Tela do Locutor"></p>
 
+<p align="center">
+<a href="https://github.com/akkotfpn/Locutor/releases/latest"><img src="https://img.shields.io/github/v/release/akkotfpn/Locutor?label=vers%C3%A3o&color=22d3ee" alt="versão"></a>
+<img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0e172b" alt="Windows">
+<img src="https://img.shields.io/badge/100%25-offline-f97316" alt="offline">
+<img src="https://img.shields.io/badge/licen%C3%A7a-MIT-22c55e" alt="MIT">
+</p>
+
 ## ✨ O que ele faz
 
-- **Caixa de texto** — cole o roteiro e clique em *Gerar narração* (ou `Ctrl+Enter`).
-- **40+ vozes** em inglês (EUA e Reino Unido), português do Brasil, espanhol, francês, italiano e hindi — e, em modo experimental, **japonês e chinês** (o app instala o pacote extra com um clique).
-- **🔊 Testar trecho** — ouve o começo do texto com a voz e os ajustes atuais, sem salvar arquivo.
-- **🩺 Diagnóstico** — clique no indicador do motor (canto superior direito) para ver versões, testar o motor, recarregar e abrir o log.
-- **Prévia de cada voz** com um clique no ▶, e ⭐ favoritas no topo da lista.
-- **Misturar vozes** — combine duas vozes (ex.: 70% Lewis + 30% Michael) e crie uma voz só sua.
-- **Velocidade** de 0.5x a 2x e **pausa entre parágrafos** ajustável.
-- **Legendas automáticas (.srt)** com o tempo real de cada palavra (vozes em inglês).
-- **Tempos das palavras (.json)** — útil para sincronizar legendas animadas em editores de vídeo.
-- **Dicionário de pronúncia** — ensine como falar siglas e nomes difíceis (ex.: `btop` → `bee top`).
-- **Leitura sincronizada** — ao ouvir o resultado, a palavra falada fica destacada; clique numa palavra para pular até ela (vozes em inglês).
-- **Pausas no texto** — botão ⏸️ Pausa ou escreva `[pausa 1.5s]` onde quiser um respiro.
-- **Predefinições** — salve voz, velocidade, pausa e mistura com um nome (ex.: "Quick Kernel") e troque com um clique.
-- **Regerar é instantâneo** — trechos já narrados ficam em cache; mudou só um parágrafo, só ele é gerado de novo.
-- **Comparar favoritas** — toca o mesmo trecho com cada voz favorita, uma depois da outra.
-- **Faixa de progresso** no topo para instalações e atualizações (porcentagem, MB e tempo restante) e **medidores de CPU/GPU**.
-- **Notificação do Windows** quando uma narração ou lote termina com o app em segundo plano.
-- **Tamanho da interface** ajustável (⚙️ ou `Ctrl +` / `Ctrl −`) — ótimo em monitores ultrawide e 4K.
-- **Detecção de idioma** — se o texto estiver em português e a voz for inglesa, o app avisa e sugere a voz certa.
-- **Narração em lote** — arraste vários `.txt` e gere todos de uma vez; cada arquivo ganha a voz do idioma dele (dá para trocar).
-- **Atualização automática** — quando sai versão nova no GitHub, aparece um botão laranja no topo: um clique baixa, instala e reinicia.
-- **Histórico** — ouça de novo, abra a pasta ou reaproveite o texto de narrações anteriores.
-- **Pergunta onde salvar** quando a narração termina (janela "Salvar como" do Windows) — e no lote, pergunta a pasta uma vez só. Dá para desligar em ⚙️.
-- Salva em **WAV ou MP3**, com volume normalizado.
+**Narrar**
+- Cole o roteiro, escolha a voz e clique em **Gerar narração** (`Ctrl+Enter`). Ao terminar, ele pergunta onde salvar (WAV ou MP3).
+- **40+ vozes**: inglês (EUA e Reino Unido), português do Brasil, espanhol, francês, italiano, hindi e, em modo experimental, japonês e chinês.
+- **Prévia de cada voz** (▶), ⭐ favoritas, **comparar favoritas** e **predefinições** (voz + velocidade + pausa + mistura com um nome).
+- **Misturar vozes** (ex.: 70% Lewis + 30% Michael), **velocidade** de 0.5x a 2x e **pausas** com `[pausa 1.5s]` ou o botão ⏸️.
+- **🔊 Testar trecho**: ouve o começo do texto sem salvar nada.
+- **Volume padrão para vídeo** (~-16 LUFS, bom para Shorts/Reels/TikTok).
+
+**Para vídeos**
+- **Legendas automáticas (.srt)** e **tempos de cada palavra (.json)** a partir do próprio modelo (vozes em inglês).
+- **Leitura sincronizada**: a palavra falada fica destacada no player; clique numa palavra para pular até ela.
+- **Dicionário de pronúncia** para siglas e nomes difíceis (ex.: `btop` → `bee top`).
+
+**Produtividade**
+- **Lote**: arraste vários `.txt`; o idioma de cada um é detectado e a voz certa é escolhida.
+- **Detecção de idioma** no editor, com sugestão da voz certa.
+- **Regerar é instantâneo**: trechos já narrados ficam em cache.
+- **Histórico** com busca, "Salvar como…", reaproveitar texto e leitura sincronizada.
+
+**App**
+- **Processador ou placa de vídeo NVIDIA** (CUDA), escolhido na instalação ou em ⚙️; o indicador mostra a sua placa/CPU e há medidores de uso.
+- **Atualização automática** pelo GitHub, com faixa de progresso em %.
+- Atalhos na Área de Trabalho, `Locutor.exe`, notificações do Windows, zoom da interface e janela que lembra o tamanho.
 - **100% local**: nenhum texto sai do seu computador.
 
 ## 📥 Como instalar (Windows 10/11)
 
-1. Baixe o projeto: **[Locutor (ZIP)](https://github.com/akkotfpn/Locutor/archive/refs/heads/main.zip)** e extraia numa pasta fixa (ex.: `Documentos\Locutor` ou `C:\Locutor`).
+1. Baixe o **[Locutor.zip da versão mais recente](https://github.com/akkotfpn/Locutor/releases/latest/download/Locutor.zip)** e extraia numa pasta fixa (ex.: `C:\Locutor` ou `Documentos\Locutor`).
 2. Dê dois cliques em **`Instalar.bat`**.
 
-Na primeira vez ele instala tudo sozinho: o Python (se você não tiver), o motor de voz e o modelo (~330 MB). Isso leva alguns minutos e só acontece uma vez. No final, ele cria atalhos do **Locutor** na Área de Trabalho e no Menu Iniciar.
+Na primeira vez ele instala tudo sozinho: o Python (se você não tiver), o motor de voz e o modelo (~330 MB). Se você tiver uma placa NVIDIA, ele pergunta se quer usar a placa de vídeo. No final, cria os atalhos do **Locutor** na Área de Trabalho e no Menu Iniciar.
 
-Depois é só abrir pelo atalho ou pelo **`Locutor.exe`**, que o instalador gera na pasta (um inicializador leve, compilado no seu PC com o .NET que já vem no Windows). O app abre numa janela própria, sem console.
+**Requisitos:** Windows 10 ou 11 (64 bits), ~3 GB livres (~6 GB com placa NVIDIA) e internet só na instalação.
+
+Depois é só abrir pelo atalho ou pelo **`Locutor.exe`**. O app abre numa janela própria, sem console.
 
 > Por padrão o app pergunta onde salvar cada narração; a pasta padrão é `Downloads\Narrações Locutor` (dá para trocar em ⚙️ Configurações).
 
