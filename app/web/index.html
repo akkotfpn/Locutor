@@ -17,7 +17,7 @@
     <button class="tab" data-tab="historico">🕘 Histórico</button>
   </nav>
   <div class="top-right">
-    <span id="engine-pill" class="pill">…</span>
+    <button id="engine-pill" class="pill" title="Diagnóstico do motor">…</button>
     <button id="btn-settings" class="icon-btn" title="Configurações">⚙️</button>
   </div>
 </header>
@@ -53,7 +53,8 @@
             <label><input type="checkbox" id="words_json"> Tempos das palavras (.json)</label>
             <label><input type="checkbox" id="normalize"> Normalizar volume</label>
           </div>
-          <div class="row">
+          <div class="row gen-row">
+            <button id="btn-test-snippet" class="ghost big-ghost" title="Ouve o começo do texto com a voz e os ajustes atuais, sem salvar">🔊 Testar trecho</button>
             <button id="btn-generate" class="primary big">▶ Gerar narração <kbd>Ctrl+Enter</kbd></button>
           </div>
           <div id="progress-wrap" class="progress hidden"><div class="track"><div id="progress-bar"></div></div><span id="progress-text"></span><button id="btn-cancel" class="ghost small">Cancelar</button></div>
@@ -76,6 +77,11 @@
             <select id="lang-filter" class="grow"></select>
           </div>
           <input id="voice-search" type="search" placeholder="Buscar voz…">
+          <div id="lang-pack" class="lang-pack hidden">
+            <div id="lang-pack-text"></div>
+            <button id="btn-lang-install" class="primary">⬇️ Instalar</button>
+            <pre id="lang-pack-log" class="hidden"></pre>
+          </div>
           <div id="voice-list" class="voice-list"></div>
         </div>
 
@@ -158,6 +164,21 @@
     </label>
     <p class="muted small-text">Motor: <span id="engine-info"></span> · Versão <span id="app-version"></span></p>
     <p class="muted small-text">Voz: Kokoro-82M (Apache 2.0). Tudo roda no seu computador — nenhum texto sai da sua máquina.</p>
+  </div>
+</div>
+
+<!-- ============================== DIAGNÓSTICO -->
+<div id="diag" class="modal hidden">
+  <div class="modal-box card">
+    <div class="card-head"><h2>🩺 Diagnóstico do motor</h2><button id="btn-diag-close" class="icon-btn">✕</button></div>
+    <div id="diag-status" class="diag-status"></div>
+    <table class="diag-table"><tbody id="diag-body"></tbody></table>
+    <div class="row">
+      <button id="btn-selftest" class="primary">🧪 Testar motor</button>
+      <button id="btn-reload" class="ghost">🔄 Recarregar motor</button>
+      <button id="btn-open-log" class="ghost">📄 Abrir log</button>
+    </div>
+    <div id="selftest-result" class="muted"></div>
   </div>
 </div>
 

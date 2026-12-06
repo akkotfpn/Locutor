@@ -1,18 +1,29 @@
 """Ponto de entrada do Locutor: sobe o servidor local e abre a janela do app."""
+import os
+import sys
+from pathlib import Path
+
+# Com o pythonw não existe console: sys.stdout/sys.stderr viram None e bibliotecas como
+# loguru e tqdm quebram ("Cannot log to objects of type 'NoneType'"). Mandamos tudo para um log.
+HAS_CONSOLE = sys.stdout is not None and sys.stderr is not None
+if not HAS_CONSOLE:
+    _dir = Path(os.environ.get("APPDATA") or Path.home() / ".config") / "Locutor"
+    _dir.mkdir(parents=True, exist_ok=True)
+    _sink = open(_dir / "console.log", "a", encoding="utf-8", buffering=1)  # noqa: SIM115
+    sys.stdout = sys.stdout or _sink
+    sys.stderr = sys.stderr or _sink
+
 import argparse
 import json
 import logging
-import os
 import secrets
 import shutil
 import subprocess
-import sys
 import threading
 import time
 import urllib.request
 import warnings
 import webbrowser
-from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
@@ -31,7 +42,7 @@ def setup_logging():
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
         handlers=[logging.FileHandler(DATA / "locutor.log", encoding="utf-8")]
-        + ([logging.StreamHandler()] if sys.stdout else []),
+        + ([logging.StreamHandler()] if HAS_CONSOLE else []),
     )
 
 

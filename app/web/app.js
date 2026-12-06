@@ -110,14 +110,68 @@ function renderVoices() {
     if (group !== lastGroup) { html += `<div class="group-title">${group}</div>`; lastGroup = group; }
     html += `<div class="voice ${v.id === state.config.voice ? "selected" : ""}" data-id="${v.id}">
       <div class="avatar">${v.gender === "f" ? "👩" : "👨"}</div>
-      <div class="info"><div class="vname">${esc(v.name)}</div><div class="vsub">${v.flag} ${esc(v.lang_label)} · ${v.gender === "f" ? "feminina" : "masculina"}</div></div>
+      <div class="info"><div class="vname">${esc(v.name)}${v.extra && !langInstalled(v.extra) ? '<span class="tag">pacote extra</span>' : ""}</div><div class="vsub">${v.flag} ${esc(v.lang_label)} · ${v.gender === "f" ? "feminina" : "masculina"}</div></div>
       <button class="star ${favs.has(v.id) ? "on" : ""}" title="Favoritar">${favs.has(v.id) ? "★" : "☆"}</button>
       <button class="play" title="Ouvir prévia">▶</button>
     </div>`;
   }
   list.innerHTML = html || `<div class="empty">Nenhuma voz encontrada.</div>`;
   $("#current-voice").textContent = voiceLabel(state.config.voice);
+  renderLangPack();
 }
+
+// ============================================================ pacotes de idioma
+function langInstalled(pack) {
+  const p = state.langs && state.langs.packs && state.langs.packs[pack];
+  return !p || p.installed;
+}
+function packNeededFor(voiceId) {
+  const v = voiceById(voiceId);
+  return v && v.extra && !langInstalled(v.extra) ? v.extra : null;
+}
+function renderLangPack() {
+  const box = $("#lang-pack");
+  const inst = state.langs && state.langs.install;
+  const running = inst && inst.state === "running";
+  const pack = running ? inst.pack : packNeededFor(state.config.voice);
+  if (!pack && !(inst && inst.state === "error")) { box.classList.add("hidden"); return; }
+  const shown = pack || inst.pack;
+  const label = state.langs.packs[shown].label;
+  box.classList.remove("hidden");
+  const logEl = $("#lang-pack-log");
+  if (running) {
+    $("#lang-pack-text").innerHTML = `⏳ Instalando o suporte a <b>${label}</b>… isso pode levar alguns minutos.`;
+    $("#btn-lang-install").classList.add("hidden");
+  } else if (inst && inst.state === "error" && inst.pack === shown) {
+    $("#lang-pack-text").innerHTML = `⚠️ A instalação do ${label} falhou. Veja o log abaixo — dá para tentar de novo.`;
+    $("#btn-lang-install").classList.remove("hidden");
+  } else {
+    $("#lang-pack-text").innerHTML = `🧪 As vozes em <b>${label}</b> são experimentais e precisam de um pacote extra (instalado uma vez só).`;
+    $("#btn-lang-install").classList.remove("hidden");
+  }
+  $("#btn-lang-install").dataset.pack = shown;
+  $("#btn-lang-install").textContent = `⬇️ Instalar suporte a ${label}`;
+  const lines = (inst && inst.pack === shown && inst.log) || [];
+  logEl.classList.toggle("hidden", !lines.length);
+  logEl.textContent = lines.join("\n");
+  logEl.scrollTop = logEl.scrollHeight;
+}
+async function refreshLangs() {
+  try { state.langs = await api("/api/langs"); } catch (_) { return; }
+  const inst = state.langs.install;
+  renderVoices();
+  if (inst.state === "running") setTimeout(refreshLangs, 1000);
+  else if (inst.state === "done" && refreshLangs.wasRunning) toast(`Suporte a ${state.langs.packs[inst.pack].label} instalado! ✅`);
+  refreshLangs.wasRunning = inst.state === "running";
+}
+$("#btn-lang-install").onclick = async (e) => {
+  try {
+    state.langs = await api("/api/install-lang", { pack: e.target.dataset.pack });
+    refreshLangs.wasRunning = true;
+    renderLangPack();
+    setTimeout(refreshLangs, 800);
+  } catch (err) { toast(err.message, true); }
+};
 
 $("#voice-list").addEventListener("click", (e) => {
   const row = e.target.closest(".voice");
@@ -148,6 +202,11 @@ async function playBlob(blob) {
 }
 
 async function previewVoice(id, btn, extra = "") {
+  if (packNeededFor(id)) {
+    saveConfig({ voice: id }); renderVoices(); renderMixSelect();
+    toast("Essa voz precisa de um pacote extra — instale pelo aviso acima da lista.", true, 5000);
+    return;
+  }
   if (btn) btn.classList.add("busy");
   try {
     const sp = parseFloat(state.config.speed || 1).toFixed(2);
@@ -214,6 +273,7 @@ function generationParams(extra = {}) {
 let mainJob = null;
 async function generate() {
   if (!text.value.trim()) { toast("Escreva o texto da narração primeiro.", true); text.focus(); return; }
+  if (packNeededFor(state.config.voice)) { toast("Instale o pacote de idioma dessa voz primeiro (aviso na lista de vozes).", true, 5000); return; }
   try {
     const { job } = await api("/api/generate", generationParams());
     mainJob = job.id;
@@ -226,6 +286,29 @@ async function generate() {
   } catch (e) { toast(e.message, true); }
 }
 $("#btn-generate").onclick = generate;
+
+function firstSnippet(t, max = 220) {
+  const clean = t.trim().replace(/\s+/g, " ");
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max);
+  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "), cut.lastIndexOf("。"));
+  return end > 40 ? cut.slice(0, end + 1) : cut.slice(0, cut.lastIndexOf(" ")) + "…";
+}
+$("#btn-test-snippet").onclick = async (e) => {
+  const btn = e.currentTarget;
+  if (!text.value.trim()) { toast("Escreva algo no texto para testar.", true); return; }
+  if (packNeededFor(state.config.voice)) { toast("Instale o pacote de idioma dessa voz primeiro.", true); return; }
+  const c = state.config;
+  btn.disabled = true; btn.textContent = "⏳ Gerando…";
+  try {
+    const blob = await api("/api/speak", {
+      text: firstSnippet(text.value), voice: c.voice, speed: c.speed,
+      mix_voice: c.mix_enabled ? c.mix_voice : null, mix_weight: c.mix_enabled ? c.mix_weight : 100,
+    });
+    await playBlob(blob);
+  } catch (err) { toast(err.message, true, 6000); }
+  btn.disabled = false; btn.textContent = "🔊 Testar trecho";
+};
 document.addEventListener("keydown", (e) => {
   if (e.ctrlKey && e.key === "Enter" && $("#tab-narrar").classList.contains("active")) { e.preventDefault(); generate(); }
 });
@@ -432,6 +515,50 @@ $("#btn-pick-folder").onclick = async () => {
 };
 $("#btn-open-folder").onclick = () => api("/api/open", { path: $("#output_dir").value });
 
+// ================================================================= diagnóstico
+async function openDiag() {
+  $("#diag").classList.remove("hidden");
+  $("#selftest-result").textContent = "";
+  const d = await api("/api/diag");
+  const e = d.engine;
+  const st = $("#diag-status");
+  st.className = `diag-status ${e.state}`;
+  st.textContent = { ready: "✅ Motor pronto", loading: "⏳ Carregando o modelo…", idle: "⏸️ Motor ainda não carregado", error: "❌ Erro no motor" }[e.state] + (e.message ? `\n${e.message}` : "");
+  const rows = [
+    ["Locutor", d.version], ["Processamento", `${e.device.toUpperCase()}${d.cuda ? ` · ${d.cuda}` : ""}${e.fake ? " (modo de teste)" : ""}`],
+    ["Python", d.python], ["Kokoro", d.kokoro || "não instalado"], ["Misaki", d.misaki || "—"],
+    ["PyTorch", d.torch || "não instalado"], ["SoundFile", d.soundfile || "—"], ["Dados", d.data_dir],
+  ];
+  $("#diag-body").innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join("");
+}
+$("#engine-pill").onclick = openDiag;
+$("#btn-diag-close").onclick = () => $("#diag").classList.add("hidden");
+$("#diag").addEventListener("click", (e) => { if (e.target.id === "diag") $("#diag").classList.add("hidden"); });
+$("#btn-open-log").onclick = () => api("/api/open-log", {});
+$("#btn-reload").onclick = async () => {
+  await api("/api/engine/reload", {});
+  toast("Recarregando o motor…");
+  refreshState();
+  setTimeout(openDiag, 1500);
+};
+$("#btn-selftest").onclick = async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  $("#selftest-result").textContent = "⏳ Gerando uma frase de teste com a voz atual…";
+  try {
+    const r = await api("/api/selftest", { voice: state.config.voice });
+    if (r.ok) {
+      $("#selftest-result").textContent = `✅ Funcionando! Gerou ${r.audio_seconds}s de áudio em ${r.seconds}s (${r.speed}x tempo real, ${r.device.toUpperCase()}).`;
+      const blob = await fetch(`/api/selftest.wav?t=${encodeURIComponent(TOKEN)}&v=${Date.now()}`).then((x) => x.blob());
+      await playBlob(blob);
+    } else {
+      $("#selftest-result").textContent = `❌ Falhou: ${r.error}`;
+    }
+  } catch (err) { $("#selftest-result").textContent = `❌ Falhou: ${err.message}`; }
+  btn.disabled = false;
+  refreshState();
+};
+
 // ====================================================================== status
 async function refreshState() {
   try {
@@ -451,7 +578,8 @@ setInterval(() => api("/api/heartbeat", {}).catch(() => {}), 15000);
 
 // ======================================================================= início
 async function init() {
-  const [s, v] = await Promise.all([api("/api/state"), api("/api/voices")]);
+  const [s, v, l] = await Promise.all([api("/api/state"), api("/api/voices"), api("/api/langs")]);
+  state.langs = l;
   state.config = s.config;
   state.voices = v.voices;
   state.languages = v.languages;
@@ -462,6 +590,7 @@ async function init() {
   bindRange("pause_ms", (x) => parseInt(x, 10));
   bindRange("mix_weight", (x) => parseInt(x, 10));
   ["srt", "words_json", "normalize", "mix_enabled"].forEach(bindCheck);
+  if (l.install.state === "running") { refreshLangs.wasRunning = true; setTimeout(refreshLangs, 1000); }
   $("#mix-box").classList.toggle("hidden", !state.config.mix_enabled);
   const fmt = $("#format");
   fmt.value = state.config.format;

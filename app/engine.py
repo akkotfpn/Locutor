@@ -63,10 +63,23 @@ class Engine:
                 log.exception("falha ao carregar o modelo")
                 raise
 
+    def reset(self):
+        """Descarta o modelo carregado (para tentar de novo depois de um erro)."""
+        with self._lock:
+            self._model = None
+            self._pipes = {}
+            self.state = "idle"
+            self.message = ""
+
     def _pipe(self, lang: str):
         if lang not in self._pipes:
             from kokoro import KPipeline
-            self._pipes[lang] = KPipeline(lang_code=lang, repo_id=REPO_ID, model=self._model)
+            try:
+                self._pipes[lang] = KPipeline(lang_code=lang, repo_id=REPO_ID, model=self._model)
+            except ImportError as exc:
+                label = voices.LANGUAGES[lang]["label"]
+                raise RuntimeError(f"Falta o pacote de idioma para {label}. "
+                                   f"Instale pelo botão na lista de vozes. ({exc})") from exc
         return self._pipes[lang]
 
     def _voice_key(self, pipe, voice: str, mix_voice: str | None, weight: float) -> str:
@@ -90,6 +103,13 @@ class Engine:
             raise ValueError(f"Voz desconhecida: {voice}")
         if mix_voice and not voices.is_valid(mix_voice):
             raise ValueError(f"Voz desconhecida: {mix_voice}")
+        extra = voices.LANGUAGES[voices.lang_of(voice)].get("extra")
+        if extra:
+            import langpacks
+            if not langpacks.installed(extra):
+                raise RuntimeError(f"A voz {voice} precisa do pacote de "
+                                   f"{langpacks.PACKS[extra]['label']}. Clique em "
+                                   "\"Instalar\" na lista de vozes.")
         text = apply_replacements(text, replacements or [])
         paragraphs = [p.strip() for p in re.split(r"\n+", text) if p.strip()]
         if not paragraphs:

@@ -1,7 +1,7 @@
 """Catálogo de vozes do Kokoro-82M suportadas pelo Locutor.
 
 O primeiro caractere do id indica o idioma (lang_code do Kokoro) e o segundo o gênero.
-Japonês e chinês ficaram de fora porque exigem dependências extras do misaki.
+Japonês e chinês são experimentais: exigem um pacote extra do misaki (instalado pelo próprio app).
 """
 
 LANGUAGES = {
@@ -19,6 +19,10 @@ LANGUAGES = {
           "sample": "Ciao! Questa è la mia voce. Pronto a narrare il tuo prossimo video?"},
     "h": {"label": "Hindi", "flag": "🇮🇳",
           "sample": "नमस्ते! यह मेरी आवाज़ है। क्या आप अगला वीडियो शुरू करने के लिए तैयार हैं?"},
+    "j": {"label": "Japonês (experimental)", "flag": "🇯🇵", "extra": "ja",
+          "sample": "こんにちは！これが私の声です。次の動画のナレーションを始めましょうか？"},
+    "z": {"label": "Chinês (experimental)", "flag": "🇨🇳", "extra": "zh",
+          "sample": "你好！这就是我的声音。准备好为你的下一个视频配音了吗？"},
 }
 
 VOICE_IDS = [
@@ -40,6 +44,11 @@ VOICE_IDS = [
     "if_sara", "im_nicola",
     # Hindi
     "hf_alpha", "hf_beta", "hm_omega", "hm_psi",
+    # Japonês (pacote extra)
+    "jf_alpha", "jf_gongitsune", "jf_nezumi", "jf_tebukuro", "jm_kumo",
+    # Chinês mandarim (pacote extra)
+    "zf_xiaobei", "zf_xiaoni", "zf_xiaoxiao", "zf_xiaoyi",
+    "zm_yunjian", "zm_yunxi", "zm_yunxia", "zm_yunyang",
 ]
 
 
@@ -57,6 +66,7 @@ def voice_info(voice_id: str) -> dict:
         "lang_label": LANGUAGES[lang]["label"],
         "flag": LANGUAGES[lang]["flag"],
         "gender": "f" if voice_id[1] == "f" else "m",
+        "extra": LANGUAGES[lang].get("extra"),
     }
 
 

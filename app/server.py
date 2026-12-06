@@ -17,10 +17,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import engine as eng
+import langpacks
 import storage
 import voices
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 WEB_DIR = Path(__file__).parent / "web"
 log = logging.getLogger("locutor.server")
 
@@ -208,12 +209,45 @@ def pick_folder(initial: str) -> str | None:
         return None
 
 
+def lang_status(app) -> dict:
+    return {"packs": {k: {"installed": langpacks.installed(k), "label": v["label"]}
+                      for k, v in langpacks.PACKS.items()},
+            "install": app.installer.status()}
+
+
+def diagnostics(app) -> dict:
+    from importlib import metadata
+    info = {"python": sys.version.split()[0], "executable": sys.executable,
+            "engine": app.engine.status(), "data_dir": str(storage.data_dir()),
+            "version": VERSION}
+    for pkg in ("kokoro", "misaki", "torch", "soundfile", "numpy"):
+        try:
+            info[pkg] = metadata.version(pkg)
+        except metadata.PackageNotFoundError:
+            info[pkg] = None
+    if "torch" in sys.modules:
+        torch = sys.modules["torch"]
+        try:
+            info["cuda"] = torch.cuda.get_device_name(0) if torch.cuda.is_available() else None
+        except Exception:  # noqa: BLE001
+            info["cuda"] = None
+    return info
+
+
+def open_path(path: Path):
+    if sys.platform.startswith("win"):
+        os.startfile(str(path))  # noqa: S606
+    else:
+        subprocess.Popen(["xdg-open", str(path)])
+
+
 # ================================================================= servidor
 class App:
     def __init__(self, token: str):
         self.token = token
         self.engine = eng.Engine()
         self.jobs = JobQueue(self.engine)
+        self.installer = langpacks.Installer()
         self.last_beat = None
         self.started = time.time()
 
@@ -339,6 +373,12 @@ def make_handler(app: App):
                     return self._json({"items": items})
                 if path == "/api/dict":
                     return self._json({"entries": storage.load_dict()})
+                if path == "/api/langs":
+                    return self._json(lang_status(app))
+                if path == "/api/diag":
+                    return self._json(diagnostics(app))
+                if path == "/api/selftest.wav":
+                    return self._file(storage.data_dir() / "previews" / "_selftest.wav", "audio/wav")
                 if path.startswith("/api/preview/"):
                     voice = path.split("/")[3]
                     data = preview_audio(
@@ -370,6 +410,34 @@ def make_handler(app: App):
                 return self._send(200, data, "audio/wav")
             if path == "/api/dict":
                 return self._json({"entries": storage.save_dict(body.get("entries", []))})
+            if path == "/api/install-lang":
+                started = app.installer.start(body.get("pack", ""))
+                return self._json({"started": started, **lang_status(app)})
+            if path == "/api/engine/reload":
+                app.engine.reset()
+                threading.Thread(target=app.warmup, daemon=True).start()
+                return self._json({"ok": True})
+            if path == "/api/selftest":
+                voice = body.get("voice") or storage.load_config()["voice"]
+                sample = voices.LANGUAGES[voices.lang_of(voice)]["sample"] if voices.is_valid(voice) else ""
+                t0 = time.time()
+                try:
+                    audio, _ = app.engine.synthesize(sample, voice)
+                except Exception as exc:  # noqa: BLE001
+                    log.exception("autoteste falhou")
+                    return self._json({"ok": False, "error": str(exc)})
+                took = time.time() - t0
+                dur = len(audio) / eng.SR
+                cache = storage.data_dir() / "previews"
+                cache.mkdir(exist_ok=True)
+                (cache / "_selftest.wav").write_bytes(eng.wav_bytes(audio))
+                return self._json({"ok": True, "seconds": round(took, 2),
+                                   "audio_seconds": round(dur, 2),
+                                   "speed": round(dur / took, 1) if took else None,
+                                   "device": app.engine.device})
+            if path == "/api/open-log":
+                open_path(storage.data_dir() / "locutor.log")
+                return self._json({"ok": True})
             if path == "/api/history/delete":
                 ok = storage.delete_history(body.get("id", ""), bool(body.get("delete_files")))
                 return self._json({"ok": ok})

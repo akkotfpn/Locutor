@@ -9,7 +9,9 @@ Interface simples em cima do <a href="https://github.com/hexgrad/kokoro">Kokoro-
 ## ✨ O que ele faz
 
 - **Caixa de texto** — cole o roteiro e clique em *Gerar narração* (ou `Ctrl+Enter`).
-- **40+ vozes** em inglês (EUA e Reino Unido), português do Brasil, espanhol, francês, italiano e hindi.
+- **40+ vozes** em inglês (EUA e Reino Unido), português do Brasil, espanhol, francês, italiano e hindi — e, em modo experimental, **japonês e chinês** (o app instala o pacote extra com um clique).
+- **🔊 Testar trecho** — ouve o começo do texto com a voz e os ajustes atuais, sem salvar arquivo.
+- **🩺 Diagnóstico** — clique no indicador do motor (canto superior direito) para ver versões, testar o motor, recarregar e abrir o log.
 - **Prévia de cada voz** com um clique no ▶, e ⭐ favoritas no topo da lista.
 - **Misturar vozes** — combine duas vozes (ex.: 70% Lewis + 30% Michael) e crie uma voz só sua.
 - **Velocidade** de 0.5x a 2x e **pausa entre parágrafos** ajustável.
@@ -48,6 +50,10 @@ O Locutor roda bem só no processador. Se quiser usar a GPU NVIDIA, abra o Power
 ```
 
 O indicador no topo do app passa a mostrar **CUDA**.
+
+## 🆘 Deu erro?
+
+Clique no indicador do motor no topo (ex.: "● Erro no motor") para abrir o **Diagnóstico**: lá tem o botão **🧪 Testar motor**, **🔄 Recarregar motor** e **📄 Abrir log**. O log completo fica em `%APPDATA%\Locutor\locutor.log` (e `console.log`).
 
 ## 🔄 Atualizar ou reinstalar
 
