@@ -12,8 +12,16 @@ from engine import FAKE
 log = logging.getLogger("locutor.langpacks")
 
 PACKS = {
-    "ja": {"label": "japonês", "pip": ["misaki[ja]"], "check": [("pyopenjtalk", "fugashi")],
-           "post": [["-m", "unidic", "download"]]},
+    # Não usamos "misaki[ja]": ele puxa o pyopenjtalk original, que não tem wheel para Windows
+    # e exige compilador C++ (CMake/Visual Studio). O pyopenjtalk-plus fornece o mesmo módulo
+    # "pyopenjtalk" com wheels prontas; o resto são as dependências do misaki[ja].
+    # Dicionário: unidic-lite (~50 MB via PyPI) em vez do unidic completo, cujo download
+    # (~770 MB de um servidor lento) levava horas.
+    "ja": {"label": "japonês",
+           "pip": ["--only-binary=pyopenjtalk-plus", "pyopenjtalk-plus",
+                   "fugashi", "jaconv", "mojimoji", "unidic-lite"],
+           "check": [("pyopenjtalk",), ("fugashi",), ("jaconv",), ("mojimoji",), ("unidic_lite",)],
+           "post": []},
     "zh": {"label": "chinês", "pip": ["misaki[zh]"], "check": [("jieba",)], "post": []},
 }
 
