@@ -670,7 +670,51 @@ $("#history-list").addEventListener("click", async (e) => {
 $("#btn-open-out").onclick = () => api("/api/open", {});
 
 // =============================================================== configurações
-$("#btn-settings").onclick = () => { $("#output_dir").value = state.config.output_dir; $("#settings").classList.remove("hidden"); };
+$("#btn-settings").onclick = () => { $("#output_dir").value = state.config.output_dir; $("#settings").classList.remove("hidden"); loadGpu(); };
+
+// ============================================================ CPU ou placa de vídeo
+async function loadGpu(refresh = false) {
+  let g;
+  try { g = await api(`/api/gpu${refresh ? "?refresh=1" : ""}`); } catch (e) { $("#gpu-box").textContent = e.message; return; }
+  const box = $("#gpu-box");
+  const running = g.setup.state === "running";
+  const onGpu = g.device === "cuda";
+  const nv = g.nvidia;
+  let note = "";
+  if (!nv && g.amd) note = "⚠️ Placas AMD Radeon ainda não são suportadas pelo motor de voz no Windows. O Locutor usa o processador — e o modelo é leve, gera mais rápido que o tempo real.";
+  else if (!nv) note = "Nenhuma placa NVIDIA encontrada: o Locutor usa o processador.";
+  else if (g.amd) note = "Placa AMD também encontrada — só a NVIDIA pode acelerar o motor de voz.";
+  box.innerHTML = `
+    <div>Agora: <b>${onGpu ? "🎮 Placa de vídeo (CUDA)" : "🧠 Processador (CPU)"}</b>${g.torch ? ` <span class="muted">· PyTorch ${esc(g.torch.version)}${g.torch.cuda ? ` + CUDA ${esc(g.torch.cuda)}` : ""}</span>` : ""}</div>
+    <div class="muted">Placas: ${esc((g.gpus || []).join(", ") || "não identificadas")}</div>
+    <div class="gpu-modes">
+      <button class="gpu-mode ${!onGpu ? "active" : ""}" data-target="cpu" ${running ? "disabled" : ""}><b>🧠 Processador (CPU)</b><small>Funciona em qualquer PC</small></button>
+      <button class="gpu-mode ${onGpu ? "active" : ""}" data-target="cuda" ${!nv || running ? "disabled" : ""}><b>🎮 Placa de vídeo NVIDIA</b><small>${nv ? esc(nv.name) + " · download de ~3 GB na 1ª vez" : "Nenhuma NVIDIA encontrada"}</small></button>
+    </div>
+    ${note ? `<div class="gpu-note">${note}</div>` : ""}
+    ${running ? `<div>⏳ Instalando… pode levar vários minutos.</div>` : ""}
+    ${g.setup.state === "done" ? `<div>✅ ${esc(g.setup.result)} <button class="primary small-btn" id="btn-gpu-restart">🔄 Reiniciar o Locutor</button></div>` : ""}
+    ${g.setup.state === "error" ? `<div class="gpu-note">❌ ${esc(g.setup.result)}</div>` : ""}`;
+  const log = $("#gpu-log");
+  log.classList.toggle("hidden", !g.setup.log.length);
+  log.textContent = g.setup.log.join("\n");
+  log.scrollTop = log.scrollHeight;
+  if (running) setTimeout(loadGpu, 1500);
+}
+$("#gpu-box").addEventListener("click", async (e) => {
+  if (e.target.closest("#btn-gpu-restart")) { restartApp(); return; }
+  const btn = e.target.closest(".gpu-mode");
+  if (!btn || btn.disabled || btn.classList.contains("active")) return;
+  const target = btn.dataset.target;
+  if (target === "cuda" && !confirm("Ativar a placa de vídeo NVIDIA?\n\nNa primeira vez o Locutor baixa o PyTorch com CUDA (~3 GB). Você pode continuar usando o app enquanto isso.")) return;
+  const r = await api("/api/gpu/setup", { target });
+  if (r.switched) { toast(target === "cpu" ? "Usando o processador." : "Usando a placa de vídeo."); refreshState(); setTimeout(() => loadGpu(), 600); return; }
+  if (r.restart) {
+    toast("O Locutor vai reiniciar e instalar o suporte à placa de vídeo. Acompanhe em ⚙️ Configurações.", false, 8000);
+    sessionStorage.setItem("locutor-open-settings", "1");
+    restartApp();
+  }
+});
 $("#btn-settings-close").onclick = () => $("#settings").classList.add("hidden");
 $("#settings").addEventListener("click", (e) => { if (e.target.id === "settings") $("#settings").classList.add("hidden"); });
 $("#output_dir").addEventListener("change", (e) => saveConfig({ output_dir: e.target.value.trim() }));
@@ -772,14 +816,15 @@ async function restartApp() {
   toast("Reiniciando o Locutor…", false, 20000);
   const old = $("#app-version").textContent;
   const t0 = Date.now();
+  let wentDown = false;
   const wait = async () => {
     try {
       const s = await api("/api/state");
-      if (s.version !== old || Date.now() - t0 > 15000) { location.reload(); return; }
-    } catch (_) { /* ainda reiniciando */ }
-    setTimeout(wait, 800);
+      if (wentDown || s.version !== old || Date.now() - t0 > 20000) { location.reload(); return; }
+    } catch (_) { wentDown = true; /* ainda reiniciando */ }
+    setTimeout(wait, 700);
   };
-  setTimeout(wait, 2500);
+  setTimeout(wait, 300);
 }
 $("#btn-check-update").onclick = async () => {
   const u = await checkUpdate(true);
@@ -809,6 +854,10 @@ async function init() {
   updateStats();
   refreshState();
   checkUpdate();
+  if (sessionStorage.getItem("locutor-open-settings")) {
+    sessionStorage.removeItem("locutor-open-settings");
+    $("#btn-settings").click();
+  }
   setInterval(checkUpdate, 30 * 60 * 1000); // procura versão nova a cada 30 min
   api("/api/heartbeat", {}).catch(() => {});
   pollJobs();

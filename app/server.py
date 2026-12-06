@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import engine as eng
+import gpu
 import langpacks
 import storage
 import voices
@@ -294,11 +295,27 @@ class App:
         self.jobs = JobQueue(self.engine)
         self.installer = langpacks.Installer()
         self.updater = updater.Updater()
+        self.gpu = gpu.Setup(say=lambda line: logging.getLogger("locutor.gpu").info(line))
+        self._gpu_info = None
         self.exit_event = threading.Event()
         self.last_beat = None
         self.started = time.time()
 
     def warmup(self):
+        pending = storage.load_config().get("pending_gpu")
+        if pending:
+            with self.engine._lock:  # segura o motor até terminar a instalação
+                self.engine.state = "loading"
+                self.engine.message = ("Instalando o suporte à placa de vídeo…" if pending == "cuda"
+                                       else "Instalando a versão para processador…")
+                storage.save_config({"pending_gpu": None})
+                self.gpu.target = pending
+                self.gpu.state = "running"
+                self.gpu.run(pending)
+                if self.gpu.state != "done" and pending == "cuda":
+                    storage.save_config({"device": "cpu"})
+                self.engine.state = "idle"
+                self.engine.message = ""
         try:
             self.engine.load()
         except Exception:  # noqa: BLE001
@@ -426,6 +443,16 @@ def make_handler(app: App):
                         return self._json({"current": VERSION, "available": False,
                                            "state": app.updater.state, "message": app.updater.message})
                     return self._json(app.updater.check(force))
+                if path == "/api/gpu":
+                    if app._gpu_info is None or (qs.get("refresh") or ["0"])[0] == "1":
+                        app._gpu_info = gpu.detect()
+                    torch_mod = sys.modules.get("torch")
+                    tinfo = ({"version": torch_mod.__version__, "cuda": torch_mod.version.cuda,
+                              "available": torch_mod.cuda.is_available()} if torch_mod else None)
+                    return self._json({**app._gpu_info, "torch": tinfo,
+                                       "device": app.engine.device,
+                                       "pref": storage.load_config().get("device", "auto"),
+                                       "setup": app.gpu.status()})
                 if path == "/api/langs":
                     return self._json(lang_status(app))
                 if path == "/api/diag":
@@ -475,6 +502,20 @@ def make_handler(app: App):
                 subprocess.Popen(updater.restart_cmd(), creationflags=flags, close_fds=True)
                 threading.Timer(0.4, app.exit_event.set).start()
                 return self._json({"ok": True})
+            if path == "/api/gpu/setup":
+                target = "cuda" if body.get("target") == "cuda" else "cpu"
+                storage.save_config({"device": "auto" if target == "cuda" else "cpu"})
+                tm = sys.modules.get("torch")
+                cuda_ready = bool(tm) and tm.cuda.is_available()
+                if (target == "cpu" or cuda_ready) and not body.get("reinstall"):
+                    # para só usar a CPU não precisa reinstalar nada: basta reiniciar o motor
+                    app.engine.reset()
+                    threading.Thread(target=app.warmup, daemon=True).start()
+                    return self._json({"started": False, "switched": True})
+                # o PyTorch em uso não pode ser trocado com o app aberto (os arquivos ficam travados
+                # no Windows): a troca acontece logo depois de reiniciar, antes de carregar o motor.
+                storage.save_config({"pending_gpu": target})
+                return self._json({"restart": True})
             if path == "/api/engine/reload":
                 app.engine.reset()
                 threading.Thread(target=app.warmup, daemon=True).start()

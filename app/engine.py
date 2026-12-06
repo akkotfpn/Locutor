@@ -52,7 +52,9 @@ class Engine:
                 else:
                     import torch
                     from kokoro import KModel
-                    self.device = "cuda" if torch.cuda.is_available() else "cpu"
+                    import storage
+                    pref = storage.load_config().get("device", "auto")
+                    self.device = "cuda" if pref != "cpu" and torch.cuda.is_available() else "cpu"
                     self._model = KModel(repo_id=REPO_ID).to(self.device).eval()
                 self.state = "ready"
                 self.message = ""

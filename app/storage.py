@@ -39,6 +39,8 @@ DEFAULT_CONFIG = {
                     "f": "ff_siwis", "i": "if_sara", "h": "hf_alpha", "j": "jf_alpha",
                     "z": "zf_xiaoxiao"},
     "check_updates": True,
+    "device": "auto",          # auto | cpu  (auto usa a placa NVIDIA se o PyTorch com CUDA estiver instalado)
+    "pending_gpu": None,       # troca de CPU/GPU agendada para o próximo início
     "ask_save": True,          # perguntar onde salvar quando a narração termina
     "last_save_dir": "",
 }

@@ -199,3 +199,15 @@ button.pill:hover { border-color: var(--cyan); }
 .small-btn { padding: 6px 12px; font-size: 12px; }
 .pill.update { color: #04121f; background: var(--orange); border-color: var(--orange); font-weight: 700; }
 .batch-item .bvoice { padding: 4px 8px; font-size: 12px; max-width: 170px; }
+
+/* ---------- v1.4 */
+.gpu-box { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); font-size: 13px; }
+.gpu-modes { display: flex; gap: 8px; flex-wrap: wrap; }
+.gpu-mode { flex: 1; min-width: 180px; text-align: left; padding: 10px 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
+.gpu-mode.active { border-color: var(--cyan); background: var(--cyan-dim); }
+.gpu-mode b { display: block; }
+.gpu-mode small { color: var(--muted); }
+.gpu-mode:disabled { opacity: .45; }
+.gpu-note { color: var(--orange); font-size: 12px; }
+.gpu-log { margin: 0; max-height: 150px; overflow: auto; font-size: 11px; background: var(--bg); padding: 8px; border-radius: 8px; white-space: pre-wrap; color: var(--muted); }
+.modal-box { max-height: 90vh; overflow: auto; }

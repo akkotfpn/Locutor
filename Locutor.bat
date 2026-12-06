@@ -42,7 +42,10 @@ echo  [2/4] Atualizando o pip...
 "%VPY%" -m pip install --upgrade pip --disable-pip-version-check -q
 if errorlevel 1 goto fail
 
-echo  [3/4] Instalando o motor de voz Kokoro e dependencias...
+echo  [3/4] Processador ou placa de video?
+"%VPY%" app\gpu.py ask
+echo.
+echo  Instalando o motor de voz Kokoro e dependencias...
 "%VPY%" -m pip install -r requirements.txt --disable-pip-version-check
 if errorlevel 1 goto fail
 

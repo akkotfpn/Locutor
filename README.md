@@ -44,15 +44,13 @@ Depois é só abrir pelo atalho ou pelo **`Locutor.exe`**, que o instalador gera
 - Se uma palavra sair estranha, adicione na aba **Pronúncia** escrita do jeito que se fala.
 - Para português, use as vozes 🇧🇷 **Dora**, **Alex** ou **Santa**.
 
-## ⚡ Placa de vídeo NVIDIA (opcional)
+## ⚡ Processador ou placa de vídeo
 
-O Locutor roda bem só no processador. Se quiser usar a GPU NVIDIA, abra o PowerShell na pasta do Locutor e rode:
+Na instalação, se o Locutor encontrar uma placa **NVIDIA**, ele pergunta se você quer usar o **processador (CPU)** ou a **placa de vídeo (CUDA)**. Dá para trocar depois em ⚙️ **Configurações → Processamento** — o app reinicia e instala o necessário sozinho (a versão com CUDA baixa ~3 GB na primeira vez).
 
-```powershell
-.venv\Scripts\pip install torch --index-url https://download.pytorch.org/whl/cu124 --force-reinstall
-```
-
-O indicador no topo do app passa a mostrar **CUDA**.
+- **NVIDIA**: suportada (GTX 10 em diante; o app escolhe o pacote certo para a placa e o driver).
+- **AMD Radeon**: ainda não suportada pelo motor de voz no Windows — o app avisa e usa a CPU.
+- **CPU**: funciona em qualquer PC. O Kokoro é leve e costuma gerar mais rápido que o tempo real mesmo sem placa de vídeo.
 
 ## 🆘 Deu erro?
 
@@ -73,6 +71,9 @@ app/
   storage.py       configurações, histórico e dicionário (JSON)
   langpacks.py     instalação sob demanda do japonês e chinês
   updater.py       atualização a partir do GitHub (arquivo VERSION)
+  gpu.py           detecção de placa de vídeo e troca CPU/CUDA do PyTorch
+  winfocus.py      traz Explorer e caixas de diálogo para a frente (Windows)
+  dialogs.py       "Salvar como" e "Escolher pasta" nativos
   setup_models.py  baixa o modelo na instalação
   web/             interface (HTML/CSS/JS puro, sem build)
 Locutor.bat        instalador + inicializador para Windows
