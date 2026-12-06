@@ -56,7 +56,7 @@
               <button id="btn-clear" class="ghost small">Limpar</button>
             </div>
           </div>
-          <textarea id="text" placeholder="Insira a narração aqui…&#10;&#10;Dica: cada parágrafo ganha uma pausa no final."></textarea>
+          <textarea id="text" spellcheck="true" placeholder="Insira a narração aqui…&#10;&#10;Dica: cada parágrafo ganha uma pausa no final."></textarea>
           <div id="lang-warn" class="lang-warn hidden"><span id="lang-warn-text"></span><button id="btn-lang-switch" class="primary small-btn"></button><button id="btn-lang-dismiss" class="ghost small">Ignorar</button></div>
           <div class="stats"><span id="stat-words">0 palavras</span><span id="stat-chars">0 caracteres</span><span id="stat-dur">~0s</span></div>
         </div>
@@ -89,6 +89,7 @@
           <div class="row">
             <button id="btn-result-save" class="ghost">💾 Salvar como…</button>
             <button id="btn-result-folder" class="ghost">📁 Mostrar na pasta</button>
+            <button id="btn-result-copy" class="ghost" title="Copiar o caminho do arquivo">📋</button>
             <span id="result-file" class="muted path"></span>
           </div>
         </div>
@@ -168,7 +169,7 @@
   <!-- ============================== HISTÓRICO -->
   <section id="tab-historico" class="page">
     <div class="card">
-      <div class="card-head"><h2>Histórico</h2><button id="btn-open-out" class="ghost small">📁 Abrir pasta de saída</button></div>
+      <div class="card-head"><h2>Histórico</h2><div class="head-actions"><input id="history-search" type="search" placeholder="Buscar no histórico…"><button id="btn-open-out" class="ghost small">📁 Abrir pasta de saída</button></div></div>
       <div id="history-list" class="history-list"></div>
     </div>
   </section>
@@ -195,6 +196,7 @@
     <label class="field">Tamanho da interface <b id="zoom-val">100%</b>
       <input id="ui_zoom" type="range" min="80" max="160" step="10">
     </label>
+    <div class="row"><button id="btn-shortcut" class="ghost">🖥️ Criar atalho na Área de Trabalho</button></div>
     <label class="switch"><input type="checkbox" id="show_meters"> Mostrar uso de processador e placa de vídeo no topo</label>
     <label class="switch"><input type="checkbox" id="ask_save"> Perguntar onde salvar quando a narração terminar</label>
     <p class="muted small-text">Se desmarcar, tudo vai direto para a pasta acima.</p>

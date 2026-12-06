@@ -1,5 +1,5 @@
 ﻿// Inicializador do Locutor (compilado automaticamente para Locutor.exe com o csc do .NET Framework,
-// que já vem no Windows). Abre o app sem janela de console; se ainda não instalou, roda o Locutor.bat.
+// que já vem no Windows). Abre o app sem janela de console; se ainda não instalou, roda o Instalar.bat.
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -23,7 +23,7 @@ class LocutorLauncher
         }
         else
         {
-            psi.FileName = Path.Combine(root, "Locutor.bat");
+            psi.FileName = Path.Combine(root, "Instalar.bat");
             psi.UseShellExecute = true;
         }
         try { Process.Start(psi); }

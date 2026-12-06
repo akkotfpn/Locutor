@@ -194,7 +194,7 @@ class Setup:
 
 
 def ask():
-    """Pergunta interativa usada pelo Locutor.bat na primeira instalação."""
+    """Pergunta interativa usada pelo Instalar.bat na primeira instalação."""
     info = detect()
     nv = info["nvidia"]
     print()

@@ -35,7 +35,7 @@ Interface simples em cima do <a href="https://github.com/hexgrad/kokoro">Kokoro-
 ## 📥 Como instalar (Windows 10/11)
 
 1. Baixe o projeto: **[Locutor (ZIP)](https://github.com/akkotfpn/Locutor/archive/refs/heads/main.zip)** e extraia numa pasta fixa (ex.: `Documentos\Locutor` ou `C:\Locutor`).
-2. Dê dois cliques em **`Locutor.bat`**.
+2. Dê dois cliques em **`Instalar.bat`**.
 
 Na primeira vez ele instala tudo sozinho: o Python (se você não tiver), o motor de voz e o modelo (~330 MB). Isso leva alguns minutos e só acontece uma vez. No final, ele cria atalhos do **Locutor** na Área de Trabalho e no Menu Iniciar.
 
@@ -64,7 +64,7 @@ Clique no indicador do motor no topo (ex.: "● Erro no motor") para abrir o **D
 
 ## 🔄 Atualizar ou reinstalar
 
-A partir da versão 1.2 o próprio app avisa quando tem versão nova (botão laranja no topo) e se atualiza sozinho — também dá para procurar em ⚙️ Configurações. Para atualizar na mão, baixe o ZIP novo e substitua os arquivos (pode manter a pasta `.venv`). Para reinstalar do zero, apague a pasta `.venv` e abra o `Locutor.bat` de novo. Suas configurações, histórico e dicionário ficam em `%APPDATA%\Locutor`.
+A partir da versão 1.2 o próprio app avisa quando tem versão nova (botão laranja no topo) e se atualiza sozinho — também dá para procurar em ⚙️ Configurações. Para atualizar na mão, baixe o ZIP novo e substitua os arquivos (pode manter a pasta `.venv`). Para reinstalar do zero, apague a pasta `.venv` e abra o `Instalar.bat` e escolha **Reinstalar do zero**. Suas configurações, histórico e dicionário ficam em `%APPDATA%\Locutor`.
 
 ## 🛠️ Para desenvolvedores
 
@@ -82,7 +82,8 @@ app/
   dialogs.py       "Salvar como" e "Escolher pasta" nativos
   setup_models.py  baixa o modelo na instalação
   web/             interface (HTML/CSS/JS puro, sem build)
-Locutor.bat        instalador + inicializador para Windows
+Instalar.bat       instalador (ou menu: abrir / recriar atalhos / reinstalar)
+Desinstalar.bat    remove motor, atalhos e, se quiser, dados e modelo
 tools/Launcher.cs  código do Locutor.exe (compilado na instalação com o csc do .NET Framework)
 ```
 

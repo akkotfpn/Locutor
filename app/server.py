@@ -595,6 +595,10 @@ def make_handler(app: App):
                                    "audio_seconds": round(dur, 2),
                                    "speed": round(dur / took, 1) if took else None,
                                    "device": app.engine.device})
+            if path == "/api/shortcuts":
+                import launcher_build
+                ok = launcher_build.shortcuts() if sys.platform.startswith("win") else False
+                return self._json({"ok": ok})
             if path == "/api/open-log":
                 open_in_explorer(str(storage.data_dir() / "locutor.log"))
                 return self._json({"ok": True})

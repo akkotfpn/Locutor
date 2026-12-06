@@ -49,18 +49,47 @@ def build() -> bool:
     return True
 
 
-def shortcuts():
+def shortcuts() -> bool:
     ps1 = ROOT / "tools" / "criar_atalhos.ps1"
-    subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps1)],
-                   capture_output=True, creationflags=NO_WINDOW)
+    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps1)],
+                       capture_output=True, text=True, creationflags=NO_WINDOW)
+    log.info("atalhos: %s", (r.stdout or r.stderr).strip()[-300:])
+    return r.returncode == 0
+
+
+def desktop_dir() -> Path:
+    try:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(260)
+        ctypes.windll.shell32.SHGetFolderPathW(0, 0x10, 0, 0, buf)  # CSIDL_DESKTOPDIRECTORY
+        if buf.value:
+            return Path(buf.value)
+    except Exception:  # noqa: BLE001
+        pass
+    return Path.home() / "Desktop"
+
+
+def desktop_shortcut() -> Path:
+    return desktop_dir() / "Locutor.lnk"
 
 
 def ensure():
+    if not sys.platform.startswith("win"):
+        return
+    try:
+        old = ROOT / "Locutor.bat"  # o instalador agora se chama Instalar.bat
+        if old.exists() and (ROOT / "Instalar.bat").exists():
+            old.unlink()
+    except OSError:
+        pass
     try:
         if needs_build():
             build()
+        if not desktop_shortcut().exists():
+            shortcuts()
+            log.info("atalho da Área de Trabalho recriado")
     except Exception:  # noqa: BLE001
-        log.exception("falha ao preparar o Locutor.exe")
+        log.exception("falha ao preparar o Locutor.exe/atalhos")
 
 
 if __name__ == "__main__":

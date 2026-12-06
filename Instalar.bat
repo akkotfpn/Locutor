@@ -1,17 +1,46 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
-title Locutor
+chcp 65001 >nul
+title Locutor - Instalar
 cd /d "%~dp0"
 
 set "VENV=%~dp0.venv"
 set "VPY=%VENV%\Scripts\python.exe"
 set "VPYW=%VENV%\Scripts\pythonw.exe"
 
-if exist "%VENV%\.instalado" goto run
+if not exist "%VENV%\.instalado" goto install
 
+rem ---------------------------------------------------------- ja instalado
 echo.
 echo  ==================================================
-echo     LOCUTOR - primeira instalacao
+echo     LOCUTOR - ja esta instalado
+echo  ==================================================
+echo.
+echo    [1] Abrir o Locutor
+echo    [2] Recriar os atalhos (Area de Trabalho e Menu Iniciar)
+echo    [3] Reinstalar do zero (mantem suas narracoes e configuracoes)
+echo.
+choice /c 123 /n /m "  Escolha 1, 2 ou 3: "
+if errorlevel 3 goto reinstall
+if errorlevel 2 goto shortcuts_only
+goto run
+
+:reinstall
+echo.
+echo  Removendo o ambiente antigo...
+rmdir /s /q "%VENV%"
+goto install
+
+:shortcuts_only
+call :shortcuts
+pause
+goto run
+
+rem ---------------------------------------------------------- instalacao
+:install
+echo.
+echo  ==================================================
+echo     LOCUTOR - instalacao
 echo     Isso so acontece uma vez. Pode levar uns minutos.
 echo  ==================================================
 echo.
@@ -28,42 +57,44 @@ if defined BASEPY goto havepython
 echo.
 echo  [ERRO] Nao consegui instalar o Python automaticamente.
 echo  Instale o Python 3.12 em https://www.python.org/downloads/
-echo  marcando "Add python.exe to PATH" e abra o Locutor de novo.
+echo  marcando "Add python.exe to PATH" e abra o Instalar.bat de novo.
 goto fail
 
 :havepython
 echo  Usando o Python: %BASEPY%
 echo.
-echo  [1/4] Criando o ambiente do Locutor...
+echo  [1/5] Criando o ambiente do Locutor...
 "%BASEPY%" -m venv "%VENV%"
 if errorlevel 1 goto fail
 
-echo  [2/4] Atualizando o pip...
+echo  [2/5] Atualizando o pip...
 "%VPY%" -m pip install --upgrade pip --disable-pip-version-check -q
 if errorlevel 1 goto fail
 
-echo  [3/4] Processador ou placa de video?
+echo  [3/5] Processador ou placa de video?
 "%VPY%" app\gpu.py ask
 echo.
-echo  Instalando o motor de voz Kokoro e dependencias...
+echo  [4/5] Instalando o motor de voz Kokoro e dependencias...
 "%VPY%" -m pip install -r requirements.txt --disable-pip-version-check
 if errorlevel 1 goto fail
 
-echo  [4/4] Baixando o modelo de voz...
+echo  [5/5] Baixando o modelo de voz...
 "%VPY%" app\setup_models.py
 
 echo ok> "%VENV%\.instalado"
 "%VPY%" app\launcher_build.py >nul 2>&1
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\criar_atalhos.ps1" >nul 2>&1
+call :shortcuts
 echo.
-echo  Instalacao concluida! Criei atalhos na Area de Trabalho e no Menu Iniciar.
-echo  Abrindo o Locutor...
-timeout /t 2 >nul
+echo  ==================================================
+echo     Instalacao concluida!
+echo     Abra o Locutor pelo atalho na Area de Trabalho.
+echo  ==================================================
+timeout /t 4 >nul
 
 :run
 if not exist "%VPYW%" (
   del "%VENV%\.instalado" >nul 2>&1
-  echo  Ambiente incompleto. Rode o Locutor.bat de novo para reinstalar.
+  echo  Ambiente incompleto. Abra o Instalar.bat de novo para reinstalar.
   goto fail
 )
 if exist "%~dp0Locutor.exe" (
@@ -71,6 +102,14 @@ if exist "%~dp0Locutor.exe" (
 ) else (
   start "" "%VPYW%" "%~dp0app\main.py"
 )
+exit /b 0
+
+rem ---------------------------------------------------------- funcoes
+:shortcuts
+echo.
+echo  Criando os atalhos...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\criar_atalhos.ps1"
+if errorlevel 1 echo  [AVISO] Nao consegui criar os atalhos. Use o Locutor.exe desta pasta.
 exit /b 0
 
 :findpython

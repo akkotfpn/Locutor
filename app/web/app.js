@@ -135,10 +135,12 @@ function updateStats() {
   checkLangMismatch();
 }
 
+const SPELL_LANG = { en: "en", p: "pt-BR", e: "es", f: "fr", i: "it", h: "hi", j: "ja", z: "zh" };
 function checkLangMismatch() {
   const bar = $("#lang-warn");
   if (!bar || !state.voices.length) return;
   const fam = detectLang(text.value);
+  text.lang = SPELL_LANG[fam] || "pt-BR";
   const vfam = famOf((state.config.voice || "a")[0]);
   if (!fam || fam === vfam || dismissedLang === fam) { bar.classList.add("hidden"); return; }
   const suggestion = voiceForLang(fam);
@@ -422,12 +424,17 @@ $("#btn-test-snippet").onclick = async (e) => {
   btn.disabled = false; btn.textContent = "🔊 Testar trecho";
 };
 document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey && (e.key === "s" || e.key === "S")) {
+    e.preventDefault();
+    if (lastResultId) saveAs(lastResultId); else toast("Gere uma narração primeiro.");
+  }
   if (e.key === "Escape") $$(".modal").forEach((m) => m.classList.add("hidden"));
   if (e.ctrlKey && e.key === "Enter" && $("#tab-narrar").classList.contains("active")) { e.preventDefault(); generate(); }
 });
 $("#btn-cancel").onclick = () => mainJob && api(`/api/jobs/${mainJob}/cancel`, {});
 
 function setProgress(p, label) {
+  document.title = p > 0 && p < 1 ? `${Math.round(p * 100)}% · Locutor` : "Locutor";
   $("#progress-bar").style.width = `${Math.round(p * 100)}%`;
   $("#progress-text").textContent = label;
 }
@@ -441,6 +448,9 @@ function showResult(entry) {
   $("#result-file").textContent = entry.file;
   $("#btn-result-folder").onclick = () => api("/api/open", { id: entry.id });
   $("#btn-result-save").onclick = () => saveAs(entry.id);
+  $("#btn-result-copy").onclick = async () => {
+    try { await navigator.clipboard.writeText($("#result-file").textContent); toast("Caminho copiado!"); } catch (_) { toast("Não deu para copiar.", true); }
+  };
   loadKaraoke(entry);
 }
 
@@ -546,6 +556,8 @@ async function pollJobs() {
     if (["done", "error", "cancelled"].includes(mj.status)) {
       $("#btn-generate").disabled = false;
       $("#progress-wrap").classList.add("hidden");
+      document.title = mj.status === "done" ? "✅ Pronto · Locutor" : "Locutor";
+      setTimeout(() => { if (!mainJob) document.title = "Locutor"; }, 8000);
       if (mj.status === "done") {
         showResult(mj.result);
         notify("Narração pronta! 🎙️", `${mj.result.name} · ${fmtDur(mj.result.duration)}`);
@@ -717,8 +729,11 @@ $("#btn-dict-save").onclick = async () => {
 
 // ==================================================================== histórico
 async function loadHistory() {
-  const { items } = await api("/api/history");
+  let { items } = await api("/api/history");
   const list = $("#history-list");
+  const q = ($("#history-search").value || "").trim().toLowerCase();
+  if (q) items = items.filter((h) => `${h.name} ${h.text} ${h.voice}`.toLowerCase().includes(q));
+  if (!items.length && q) { list.innerHTML = `<div class="empty">Nada encontrado para "${esc(q)}".</div>`; return; }
   if (!items.length) { list.innerHTML = `<div class="empty">Nenhuma narração ainda. Gere a primeira na aba Narrar! 🎙️</div>`; return; }
   list.innerHTML = items.map((h) => `<div class="hist-item" data-id="${h.id}">
     <div class="hist-top">
@@ -765,6 +780,8 @@ $("#history-list").addEventListener("click", async (e) => {
   }
 });
 $("#btn-open-out").onclick = () => api("/api/open", {});
+let histTimer;
+$("#history-search").addEventListener("input", () => { clearTimeout(histTimer); histTimer = setTimeout(loadHistory, 200); });
 
 // =============================================================== configurações
 $("#btn-settings").onclick = () => { $("#output_dir").value = state.config.output_dir; $("#settings").classList.remove("hidden"); loadGpu(); };
@@ -821,6 +838,10 @@ $("#btn-pick-folder").onclick = async () => {
   toast("Escolha a pasta na janela que abriu…");
   const { folder } = await api("/api/pick-folder", {});
   if (folder) { state.config.output_dir = folder; $("#output_dir").value = folder; toast("Pasta atualizada!"); }
+};
+$("#btn-shortcut").onclick = async () => {
+  const r = await api("/api/shortcuts", {});
+  toast(r.ok ? "Atalho criado na Área de Trabalho! 🖥️" : "Não consegui criar o atalho.", !r.ok);
 };
 $("#btn-open-folder").onclick = () => api("/api/open", { path: $("#output_dir").value });
 

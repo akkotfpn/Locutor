@@ -86,9 +86,12 @@ def open_window(url: str):
         webbrowser.open(url)
         return None
     profile = DATA / "janela"
-    args = [browser, f"--app={url}", f"--user-data-dir={profile}", "--window-size=1240,860",
+    first = not profile.exists()
+    args = [browser, f"--app={url}", f"--user-data-dir={profile}",
             "--no-first-run", "--no-default-browser-check", "--disable-features=Translate",
             "--autoplay-policy=no-user-gesture-required"]
+    if first:  # depois o navegador lembra o tamanho e a posição que você deixou
+        args.append("--window-size=1280,880")
     return subprocess.Popen(args)
 
 
