@@ -1,0 +1,76 @@
+<p align="center"><img src="assets/icon.png" width="120" alt="Locutor"></p>
+
+<h1 align="center">Locutor</h1>
+<p align="center"><b>Narrações com IA direto no seu PC — grátis, offline e sem limite de créditos.</b><br>
+Interface simples em cima do <a href="https://github.com/hexgrad/kokoro">Kokoro-82M</a>, um modelo de voz open-source (Apache 2.0).</p>
+
+<p align="center"><img src="assets/screenshot.png" width="860" alt="Tela do Locutor"></p>
+
+## ✨ O que ele faz
+
+- **Caixa de texto** — cole o roteiro e clique em *Gerar narração* (ou `Ctrl+Enter`).
+- **40+ vozes** em inglês (EUA e Reino Unido), português do Brasil, espanhol, francês, italiano e hindi.
+- **Prévia de cada voz** com um clique no ▶, e ⭐ favoritas no topo da lista.
+- **Misturar vozes** — combine duas vozes (ex.: 70% Lewis + 30% Michael) e crie uma voz só sua.
+- **Velocidade** de 0.5x a 2x e **pausa entre parágrafos** ajustável.
+- **Legendas automáticas (.srt)** com o tempo real de cada palavra (vozes em inglês).
+- **Tempos das palavras (.json)** — útil para sincronizar legendas animadas em editores de vídeo.
+- **Dicionário de pronúncia** — ensine como falar siglas e nomes difíceis (ex.: `btop` → `bee top`).
+- **Narração em lote** — arraste vários `.txt` e gere todos de uma vez.
+- **Histórico** — ouça de novo, abra a pasta ou reaproveite o texto de narrações anteriores.
+- Salva em **WAV ou MP3**, com volume normalizado.
+- **100% local**: nenhum texto sai do seu computador.
+
+## 📥 Como instalar (Windows 10/11)
+
+1. Baixe o projeto: **[Locutor (ZIP)](https://github.com/akkotfpn/Locutor/archive/refs/heads/main.zip)** e extraia numa pasta fixa (ex.: `Documentos\Locutor`).
+2. Dê dois cliques em **`Locutor.bat`**.
+
+Na primeira vez ele instala tudo sozinho: o Python (se você não tiver), o motor de voz e o modelo (~330 MB). Isso leva alguns minutos e só acontece uma vez. No final, ele cria atalhos do **Locutor** na Área de Trabalho e no Menu Iniciar.
+
+Depois é só abrir pelo atalho. O app abre numa janela própria.
+
+> Os áudios ficam em `Downloads\Locutor` (dá para trocar em ⚙️ Configurações).
+
+## 🧩 Dicas
+
+- **Cada parágrafo** vira uma pausa natural. Use linhas separadas para dar respiro na narração.
+- Reticências (`So...`) e pontuação mudam o ritmo da fala — vale testar.
+- Se uma palavra sair estranha, adicione na aba **Pronúncia** escrita do jeito que se fala.
+- Para português, use as vozes 🇧🇷 **Dora**, **Alex** ou **Santa**.
+
+## ⚡ Placa de vídeo NVIDIA (opcional)
+
+O Locutor roda bem só no processador. Se quiser usar a GPU NVIDIA, abra o PowerShell na pasta do Locutor e rode:
+
+```powershell
+.venv\Scripts\pip install torch --index-url https://download.pytorch.org/whl/cu124 --force-reinstall
+```
+
+O indicador no topo do app passa a mostrar **CUDA**.
+
+## 🔄 Atualizar ou reinstalar
+
+Baixe o ZIP novo e substitua os arquivos (pode manter a pasta `.venv`). Para reinstalar do zero, apague a pasta `.venv` e abra o `Locutor.bat` de novo. Suas configurações, histórico e dicionário ficam em `%APPDATA%\Locutor`.
+
+## 🛠️ Para desenvolvedores
+
+```
+app/
+  main.py          inicia o servidor local e abre a janela (Edge/Chrome em modo app)
+  server.py        API HTTP local (127.0.0.1) + fila de geração
+  engine.py        Kokoro: síntese, mistura de vozes, tempos das palavras, SRT
+  voices.py        catálogo de vozes e idiomas
+  storage.py       configurações, histórico e dicionário (JSON)
+  setup_models.py  baixa o modelo na instalação
+  web/             interface (HTML/CSS/JS puro, sem build)
+Locutor.bat        instalador + inicializador para Windows
+```
+
+Rodar sem a janela: `python app/main.py --no-window --port 8765`.
+Testar a interface sem instalar o PyTorch: defina `LOCUTOR_FAKE=1` (gera tons no lugar da voz).
+
+## 📜 Licenças
+
+- Código do Locutor: [MIT](LICENSE).
+- Modelo de voz [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M): Apache 2.0, o que permite uso comercial das narrações.

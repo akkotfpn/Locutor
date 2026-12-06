@@ -1,0 +1,400 @@
+"""Servidor HTTP local (só 127.0.0.1) que liga a interface web ao motor de voz."""
+import hashlib
+import json
+import logging
+import mimetypes
+import os
+import queue
+import re
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import engine as eng
+import storage
+import voices
+
+VERSION = "1.0.0"
+WEB_DIR = Path(__file__).parent / "web"
+log = logging.getLogger("locutor.server")
+
+
+# ====================================================================== fila
+class JobQueue:
+    def __init__(self, engine: eng.Engine):
+        self.engine = engine
+        self.jobs = {}
+        self.order = []
+        self.q = queue.Queue()
+        self.lock = threading.Lock()
+        threading.Thread(target=self._worker, daemon=True, name="jobs").start()
+
+    def submit(self, params: dict) -> dict:
+        job = {
+            "id": uuid.uuid4().hex[:10],
+            "name": params.get("name") or "",
+            "status": "queued",
+            "progress": 0.0,
+            "error": None,
+            "result": None,
+            "created": time.time(),
+            "params": params,
+            "_cancel": threading.Event(),
+        }
+        with self.lock:
+            self.jobs[job["id"]] = job
+            self.order.append(job["id"])
+            self.order = self.order[-100:]
+        self.q.put(job["id"])
+        return self.public(job)
+
+    def cancel(self, job_id: str) -> bool:
+        job = self.jobs.get(job_id)
+        if not job or job["status"] not in ("queued", "running"):
+            return False
+        job["_cancel"].set()
+        if job["status"] == "queued":
+            job["status"] = "cancelled"
+        return True
+
+    def busy(self) -> bool:
+        return any(self.jobs[j]["status"] in ("queued", "running")
+                   for j in self.order if j in self.jobs)
+
+    @staticmethod
+    def public(job: dict) -> dict:
+        return {k: v for k, v in job.items() if not k.startswith("_") and k != "params"}
+
+    def list(self) -> list:
+        with self.lock:
+            return [self.public(self.jobs[j]) for j in reversed(self.order) if j in self.jobs]
+
+    def _worker(self):
+        while True:
+            job_id = self.q.get()
+            job = self.jobs.get(job_id)
+            if not job or job["status"] == "cancelled":
+                continue
+            job["status"] = "running"
+            try:
+                job["result"] = run_generation(self.engine, job["params"],
+                                               lambda p: job.__setitem__("progress", p),
+                                               job["_cancel"])
+                job["progress"] = 1.0
+                job["status"] = "done"
+            except eng.Cancelled:
+                job["status"] = "cancelled"
+            except Exception as exc:  # noqa: BLE001
+                log.exception("falha na geração")
+                job["status"] = "error"
+                job["error"] = str(exc)
+
+
+def _safe_name(name: str) -> str:
+    name = re.sub(r"[^\w\- ]+", "", name, flags=re.UNICODE).strip()
+    name = re.sub(r"\s+", " ", name)
+    return name[:60]
+
+
+def _unique(path: Path) -> Path:
+    if not path.exists():
+        return path
+    stem, suf = path.stem, path.suffix
+    n = 2
+    while (path.parent / f"{stem} ({n}){suf}").exists():
+        n += 1
+    return path.parent / f"{stem} ({n}){suf}"
+
+
+def run_generation(engine: eng.Engine, p: dict, progress, cancel) -> dict:
+    cfg = storage.load_config()
+    text = str(p.get("text", "")).strip()
+    voice = p.get("voice") or cfg["voice"]
+    mix_voice = p.get("mix_voice") if p.get("mix_enabled") else None
+    weight = float(p.get("mix_weight", 100)) / 100.0
+    speed = float(p.get("speed", 1.0))
+    fmt = "mp3" if p.get("format") == "mp3" else "wav"
+    out_dir = Path(p.get("output_dir") or cfg["output_dir"]).expanduser()
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    audio, words = engine.synthesize(
+        text, voice, mix_voice=mix_voice, mix_weight=weight, speed=speed,
+        pause_ms=int(p.get("pause_ms", 350)), replacements=storage.load_dict(),
+        normalize=bool(p.get("normalize", True)), progress=progress, cancel=cancel)
+
+    base = _safe_name(p.get("name") or "") or _safe_name(" ".join(text.split()[:5])) or "narracao"
+    stamp = datetime.now().strftime("%Y-%m-%d %H-%M")
+    path = _unique(out_dir / f"{base} - {stamp}.{fmt}")
+    real = eng.save_audio(str(path), audio, fmt)
+    srt_path = words_path = None
+    if p.get("srt") and words:
+        srt_path = str(Path(real).with_suffix(".srt"))
+        Path(srt_path).write_text(eng.build_srt(words), encoding="utf-8")
+    if p.get("words_json") and words:
+        words_path = str(Path(real).with_suffix(".json"))
+        Path(words_path).write_text(json.dumps(words, ensure_ascii=False, indent=1),
+                                    encoding="utf-8")
+    entry = storage.add_history({
+        "name": Path(real).stem,
+        "file": real,
+        "srt": srt_path,
+        "words": words_path,
+        "text": text,
+        "voice": voice,
+        "mix_voice": mix_voice,
+        "mix_weight": int(round(weight * 100)) if mix_voice else 100,
+        "speed": speed,
+        "format": Path(real).suffix[1:],
+        "duration": round(len(audio) / eng.SR, 2),
+    })
+    return entry
+
+
+# ==================================================================== prévias
+def preview_audio(engine: eng.Engine, voice: str, text: str | None, mix_voice=None,
+                  mix_weight=100, speed=1.0, use_cache=True) -> bytes:
+    if not voices.is_valid(voice):
+        raise ValueError("voz inválida")
+    sample = text or voices.LANGUAGES[voices.lang_of(voice)]["sample"]
+    key = hashlib.sha1(f"{voice}|{mix_voice}|{mix_weight}|{speed:.2f}|{sample}".encode()).hexdigest()[:16]
+    cache = storage.data_dir() / "previews"
+    cache.mkdir(exist_ok=True)
+    f = cache / f"{voice}_{key}.wav"
+    if use_cache and f.exists():
+        return f.read_bytes()
+    audio, _ = engine.synthesize(sample, voice, mix_voice=mix_voice,
+                                 mix_weight=float(mix_weight) / 100.0, speed=speed,
+                                 replacements=storage.load_dict() if text else [])
+    data = eng.wav_bytes(audio)
+    if use_cache:
+        f.write_bytes(data)
+    return data
+
+
+# ==================================================================== sistema
+def open_in_explorer(path: str):
+    p = Path(path)
+    if sys.platform.startswith("win"):
+        if p.is_file():
+            subprocess.Popen(["explorer", "/select,", str(p)])
+        else:
+            os.startfile(str(p))  # noqa: S606
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", "-R" if p.is_file() else "", str(p)])
+    else:
+        subprocess.Popen(["xdg-open", str(p if p.is_dir() else p.parent)])
+
+
+def pick_folder(initial: str) -> str | None:
+    code = ("import tkinter as tk; from tkinter import filedialog; r=tk.Tk(); r.withdraw(); "
+            "r.attributes('-topmost', True); "
+            f"p=filedialog.askdirectory(initialdir={initial!r}, title='Pasta de saída do Locutor'); "
+            "print(p or '')")
+    exe = sys.executable.replace("pythonw.exe", "python.exe")
+    flags = 0x08000000 if sys.platform.startswith("win") else 0  # CREATE_NO_WINDOW
+    try:
+        out = subprocess.run([exe, "-c", code], capture_output=True, text=True,
+                             timeout=600, creationflags=flags)
+        path = out.stdout.strip()
+        return path or None
+    except Exception:  # noqa: BLE001
+        log.exception("seletor de pasta falhou")
+        return None
+
+
+# ================================================================= servidor
+class App:
+    def __init__(self, token: str):
+        self.token = token
+        self.engine = eng.Engine()
+        self.jobs = JobQueue(self.engine)
+        self.last_beat = None
+        self.started = time.time()
+
+    def warmup(self):
+        try:
+            self.engine.load()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def make_handler(app: App):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = f"Locutor/{VERSION}"
+
+        def log_message(self, fmt, *args):  # silencioso
+            log.debug("%s - " + fmt, self.address_string(), *args)
+
+        # ---- respostas
+        def _send(self, code, body: bytes, ctype="application/json; charset=utf-8", extra=None):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        def _json(self, obj, code=200):
+            self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
+
+        def _err(self, msg, code=400):
+            self._json({"error": msg}, code)
+
+        def _body(self) -> dict:
+            n = int(self.headers.get("Content-Length") or 0)
+            if not n:
+                return {}
+            return json.loads(self.rfile.read(n).decode("utf-8"))
+
+        def _authorized(self, qs) -> bool:
+            tok = self.headers.get("X-Locutor-Token") or (qs.get("t") or [""])[0]
+            return tok == app.token
+
+        def _file(self, path: Path, ctype=None):
+            if not path.is_file():
+                return self._err("arquivo não encontrado", 404)
+            ctype = ctype or mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+            size = path.stat().st_size
+            rng = self.headers.get("Range")
+            if rng and rng.startswith("bytes="):
+                a, _, b = rng[6:].partition("-")
+                start = int(a or 0)
+                end = int(b) if b else size - 1
+                end = min(end, size - 1)
+                with open(path, "rb") as f:
+                    f.seek(start)
+                    data = f.read(end - start + 1)
+                self.send_response(206)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return None
+            return self._send(200, path.read_bytes(), ctype, {"Accept-Ranges": "bytes"})
+
+        # ---- rotas
+        def do_GET(self):  # noqa: N802
+            try:
+                self._route("GET")
+            except Exception as exc:  # noqa: BLE001
+                log.exception("erro em GET %s", self.path)
+                self._err(str(exc), 500)
+
+        def do_POST(self):  # noqa: N802
+            try:
+                self._route("POST")
+            except Exception as exc:  # noqa: BLE001
+                log.exception("erro em POST %s", self.path)
+                self._err(str(exc), 500)
+
+        def _route(self, method):
+            url = urlparse(self.path)
+            qs = parse_qs(url.query)
+            path = url.path
+
+            if method == "GET" and not path.startswith(("/api/", "/media/")):
+                name = "index.html" if path in ("/", "") else path.lstrip("/")
+                target = (WEB_DIR / name).resolve()
+                if WEB_DIR.resolve() not in target.parents and target != WEB_DIR.resolve():
+                    return self._err("proibido", 403)
+                return self._file(target)
+
+            if not self._authorized(qs):
+                return self._err("não autorizado", 401)
+
+            if path.startswith("/media/"):
+                item = storage.find_history(path.split("/")[2])
+                if not item:
+                    return self._err("não encontrado", 404)
+                return self._file(Path(item["file"]))
+
+            if method == "GET":
+                if path == "/api/state":
+                    return self._json({
+                        "version": VERSION,
+                        "engine": app.engine.status(),
+                        "config": storage.load_config(),
+                        "busy": app.jobs.busy(),
+                    })
+                if path == "/api/voices":
+                    return self._json({"voices": voices.all_voices(),
+                                       "languages": voices.LANGUAGES})
+                if path == "/api/jobs":
+                    return self._json({"jobs": app.jobs.list()})
+                if path == "/api/history":
+                    items = storage.load_history()
+                    for h in items:
+                        h["exists"] = bool(h.get("file")) and os.path.exists(h["file"])
+                    return self._json({"items": items})
+                if path == "/api/dict":
+                    return self._json({"entries": storage.load_dict()})
+                if path.startswith("/api/preview/"):
+                    voice = path.split("/")[3]
+                    data = preview_audio(
+                        app.engine, voice, None,
+                        mix_voice=(qs.get("mix") or [None])[0],
+                        mix_weight=int((qs.get("w") or [100])[0]),
+                        speed=float((qs.get("speed") or [1.0])[0]))
+                    return self._send(200, data, "audio/wav")
+                return self._err("rota desconhecida", 404)
+
+            body = self._body()
+            if path == "/api/heartbeat":
+                app.last_beat = time.time()
+                return self._json({"ok": True})
+            if path == "/api/config":
+                return self._json({"config": storage.save_config(body)})
+            if path == "/api/generate":
+                if not str(body.get("text", "")).strip():
+                    return self._err("Escreva o texto da narração primeiro.")
+                return self._json({"job": app.jobs.submit(body)})
+            if path.startswith("/api/jobs/") and path.endswith("/cancel"):
+                return self._json({"ok": app.jobs.cancel(path.split("/")[3])})
+            if path == "/api/speak":
+                data = preview_audio(app.engine, body.get("voice", "bm_lewis"),
+                                     str(body.get("text", ""))[:500] or None,
+                                     mix_voice=body.get("mix_voice"),
+                                     mix_weight=int(body.get("mix_weight", 100)),
+                                     speed=float(body.get("speed", 1.0)), use_cache=False)
+                return self._send(200, data, "audio/wav")
+            if path == "/api/dict":
+                return self._json({"entries": storage.save_dict(body.get("entries", []))})
+            if path == "/api/history/delete":
+                ok = storage.delete_history(body.get("id", ""), bool(body.get("delete_files")))
+                return self._json({"ok": ok})
+            if path == "/api/open":
+                target = body.get("path")
+                if body.get("id"):
+                    item = storage.find_history(body["id"])
+                    target = item and item.get("file")
+                if not target:
+                    target = storage.load_config()["output_dir"]
+                    Path(target).mkdir(parents=True, exist_ok=True)
+                open_in_explorer(target)
+                return self._json({"ok": True})
+            if path == "/api/pick-folder":
+                folder = pick_folder(storage.load_config()["output_dir"])
+                if folder:
+                    storage.save_config({"output_dir": folder})
+                return self._json({"folder": folder})
+            return self._err("rota desconhecida", 404)
+
+    return Handler
+
+
+def start_server(app: App, port: int = 0) -> ThreadingHTTPServer:
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app))
+    httpd.daemon_threads = True
+    threading.Thread(target=httpd.serve_forever, daemon=True, name="http").start()
+    return httpd

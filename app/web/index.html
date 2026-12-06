@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Locutor</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><img src="icon.png" alt=""><span>Locutor</span></div>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="narrar">🎙️ Narrar</button>
+    <button class="tab" data-tab="lote">📚 Lote</button>
+    <button class="tab" data-tab="pronuncia">🗣️ Pronúncia</button>
+    <button class="tab" data-tab="historico">🕘 Histórico</button>
+  </nav>
+  <div class="top-right">
+    <span id="engine-pill" class="pill">…</span>
+    <button id="btn-settings" class="icon-btn" title="Configurações">⚙️</button>
+  </div>
+</header>
+
+<main>
+  <!-- ============================== NARRAR -->
+  <section id="tab-narrar" class="page active">
+    <div class="grid">
+      <div class="col-main">
+        <div class="card editor-card">
+          <div class="card-head">
+            <h2>Texto da narração</h2>
+            <div class="head-actions">
+              <button id="btn-open-txt" class="ghost small">📂 Abrir .txt</button>
+              <button id="btn-clear" class="ghost small">Limpar</button>
+            </div>
+          </div>
+          <textarea id="text" placeholder="Insira a narração aqui…&#10;&#10;Dica: cada parágrafo ganha uma pausa no final."></textarea>
+          <div class="stats"><span id="stat-words">0 palavras</span><span id="stat-chars">0 caracteres</span><span id="stat-dur">~0s</span></div>
+        </div>
+
+        <div class="card">
+          <div class="row">
+            <label class="field grow"><span>Nome do arquivo <span class="muted">(opcional)</span></span>
+              <input id="name" type="text" placeholder="ex.: Windows Privacy">
+            </label>
+            <label class="field">Formato
+              <select id="format"><option value="wav">WAV</option><option value="mp3">MP3</option></select>
+            </label>
+          </div>
+          <div class="row checks">
+            <label><input type="checkbox" id="srt"> Legendas (.srt)</label>
+            <label><input type="checkbox" id="words_json"> Tempos das palavras (.json)</label>
+            <label><input type="checkbox" id="normalize"> Normalizar volume</label>
+          </div>
+          <div class="row">
+            <button id="btn-generate" class="primary big">▶ Gerar narração <kbd>Ctrl+Enter</kbd></button>
+          </div>
+          <div id="progress-wrap" class="progress hidden"><div class="track"><div id="progress-bar"></div></div><span id="progress-text"></span><button id="btn-cancel" class="ghost small">Cancelar</button></div>
+        </div>
+
+        <div id="result" class="card result hidden">
+          <div class="card-head"><h2>✅ Pronto!</h2><span id="result-meta" class="muted"></span></div>
+          <audio id="result-audio" controls></audio>
+          <div class="row">
+            <button id="btn-result-folder" class="ghost">📁 Mostrar na pasta</button>
+            <span id="result-file" class="muted path"></span>
+          </div>
+        </div>
+      </div>
+
+      <aside class="col-side">
+        <div class="card">
+          <div class="card-head"><h2>Voz</h2><span id="current-voice" class="badge"></span></div>
+          <div class="row">
+            <select id="lang-filter" class="grow"></select>
+          </div>
+          <input id="voice-search" type="search" placeholder="Buscar voz…">
+          <div id="voice-list" class="voice-list"></div>
+        </div>
+
+        <div class="card">
+          <h2>Ajustes</h2>
+          <label class="field"><span>Velocidade <b id="speed-val">1.00x</b></span>
+            <input id="speed" type="range" min="0.5" max="2" step="0.05">
+          </label>
+          <label class="field"><span>Pausa entre parágrafos <b id="pause-val">350 ms</b></span>
+            <input id="pause_ms" type="range" min="0" max="1500" step="50">
+          </label>
+          <label class="switch"><input type="checkbox" id="mix_enabled"> Misturar com outra voz</label>
+          <div id="mix-box" class="mix hidden">
+            <select id="mix_voice"></select>
+            <label class="field"><span id="mix-label">70% / 30%</span>
+              <input id="mix_weight" type="range" min="5" max="95" step="5">
+            </label>
+            <button id="btn-mix-preview" class="ghost small">▶ Ouvir mistura</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============================== LOTE -->
+  <section id="tab-lote" class="page">
+    <div class="card">
+      <div class="card-head"><h2>Narração em lote</h2><span class="muted">Usa a voz e os ajustes da aba Narrar</span></div>
+      <div id="dropzone" class="dropzone">
+        <p>Arraste arquivos <b>.txt</b> aqui<br><span class="muted">ou</span></p>
+        <button id="btn-pick-batch" class="ghost">Escolher arquivos</button>
+        <input id="batch-input" type="file" accept=".txt,text/plain" multiple hidden>
+      </div>
+      <div id="batch-list" class="batch-list"></div>
+      <div class="row">
+        <button id="btn-batch-run" class="primary" disabled>▶ Gerar todos</button>
+        <button id="btn-batch-clear" class="ghost">Limpar lista</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== PRONÚNCIA -->
+  <section id="tab-pronuncia" class="page">
+    <div class="card">
+      <div class="card-head"><h2>Dicionário de pronúncia</h2><span class="muted">Troca palavras antes de narrar — escreva como a voz deve falar</span></div>
+      <table class="dict">
+        <thead><tr><th>Palavra no texto</th><th>Como falar</th><th></th></tr></thead>
+        <tbody id="dict-body"></tbody>
+      </table>
+      <div class="row">
+        <button id="btn-dict-add" class="ghost">+ Adicionar palavra</button>
+        <button id="btn-dict-save" class="primary">Salvar dicionário</button>
+        <span id="dict-status" class="muted"></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== HISTÓRICO -->
+  <section id="tab-historico" class="page">
+    <div class="card">
+      <div class="card-head"><h2>Histórico</h2><button id="btn-open-out" class="ghost small">📁 Abrir pasta de saída</button></div>
+      <div id="history-list" class="history-list"></div>
+    </div>
+  </section>
+</main>
+
+<div id="queue" class="queue hidden"></div>
+<div id="toast" class="toast hidden"></div>
+
+<!-- ============================== CONFIGURAÇÕES -->
+<div id="settings" class="modal hidden">
+  <div class="modal-box card">
+    <div class="card-head"><h2>Configurações</h2><button id="btn-settings-close" class="icon-btn">✕</button></div>
+    <label class="field">Pasta onde as narrações são salvas
+      <div class="row tight">
+        <input id="output_dir" type="text" class="grow">
+        <button id="btn-pick-folder" class="ghost">Escolher…</button>
+        <button id="btn-open-folder" class="ghost">Abrir</button>
+      </div>
+    </label>
+    <p class="muted small-text">Motor: <span id="engine-info"></span> · Versão <span id="app-version"></span></p>
+    <p class="muted small-text">Voz: Kokoro-82M (Apache 2.0). Tudo roda no seu computador — nenhum texto sai da sua máquina.</p>
+  </div>
+</div>
+
+<input id="txt-input" type="file" accept=".txt,text/plain" hidden>
+<script src="app.js"></script>
+</body>
+</html>

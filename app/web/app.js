@@ -1,0 +1,474 @@
+"use strict";
+// ======================================================================== base
+const params = new URLSearchParams(location.search);
+const TOKEN = params.get("t") || sessionStorage.getItem("locutor-token") || "";
+sessionStorage.setItem("locutor-token", TOKEN);
+if (params.has("t")) history.replaceState(null, "", "/");
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+
+async function api(path, body) {
+  const opt = { headers: { "X-Locutor-Token": TOKEN } };
+  if (body !== undefined) {
+    opt.method = "POST";
+    opt.headers["Content-Type"] = "application/json";
+    opt.body = JSON.stringify(body);
+  }
+  const r = await fetch(path, opt);
+  if (!r.ok) {
+    let msg = `Erro ${r.status}`;
+    try { msg = (await r.json()).error || msg; } catch (_) { /* sem corpo */ }
+    throw new Error(msg);
+  }
+  const type = r.headers.get("Content-Type") || "";
+  return type.includes("json") ? r.json() : r.blob();
+}
+
+function toast(msg, isError = false, ms = 3200) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.toggle("error", isError);
+  t.classList.remove("hidden");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.add("hidden"), ms);
+}
+
+const fmtDur = (s) => s < 60 ? `${Math.round(s)}s` : `${Math.floor(s / 60)}min ${String(Math.round(s % 60)).padStart(2, "0")}s`;
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ======================================================================= estado
+const state = { config: {}, voices: [], languages: {}, player: new Audio(), watching: new Set() };
+
+function voiceById(id) { return state.voices.find((v) => v.id === id); }
+function voiceLabel(id) {
+  const v = voiceById(id);
+  return v ? `${v.flag} ${v.name}` : id;
+}
+
+let saveTimer;
+function saveConfig(patch) {
+  Object.assign(state.config, patch);
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => api("/api/config", patch).catch((e) => toast(e.message, true)), 250);
+}
+
+// ======================================================================== abas
+$$(".tab").forEach((b) => b.addEventListener("click", () => {
+  $$(".tab").forEach((x) => x.classList.toggle("active", x === b));
+  $$(".page").forEach((p) => p.classList.toggle("active", p.id === `tab-${b.dataset.tab}`));
+  if (b.dataset.tab === "historico") loadHistory();
+  if (b.dataset.tab === "pronuncia") loadDict();
+}));
+
+// ====================================================================== editor
+const text = $("#text");
+text.value = localStorage.getItem("locutor-draft") || "";
+function updateStats() {
+  const t = text.value.trim();
+  const words = t ? t.split(/\s+/).length : 0;
+  const speed = parseFloat(state.config.speed || 1);
+  $("#stat-words").textContent = `${words} palavra${words === 1 ? "" : "s"}`;
+  $("#stat-chars").textContent = `${t.length} caracteres`;
+  $("#stat-dur").textContent = `~${fmtDur(words / 2.5 / speed)}`;
+  localStorage.setItem("locutor-draft", text.value);
+}
+text.addEventListener("input", updateStats);
+$("#btn-clear").onclick = () => { text.value = ""; updateStats(); text.focus(); };
+$("#btn-open-txt").onclick = () => $("#txt-input").click();
+$("#txt-input").onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  text.value = await f.text();
+  if (!$("#name").value) $("#name").value = f.name.replace(/\.txt$/i, "");
+  updateStats();
+  e.target.value = "";
+};
+
+// ======================================================================= vozes
+function renderLangFilter() {
+  const sel = $("#lang-filter");
+  sel.innerHTML = `<option value="all">🌐 Todos os idiomas</option><option value="fav">⭐ Favoritas</option>` +
+    Object.entries(state.languages).map(([k, l]) => `<option value="${k}">${l.flag} ${l.label}</option>`).join("");
+  sel.value = state.config.lang_filter || "all";
+  sel.onchange = () => { saveConfig({ lang_filter: sel.value }); renderVoices(); };
+}
+
+function renderVoices() {
+  const list = $("#voice-list");
+  const q = $("#voice-search").value.trim().toLowerCase();
+  const filter = $("#lang-filter").value;
+  const favs = new Set(state.config.favorites || []);
+  let items = state.voices.filter((v) =>
+    (filter === "all" || (filter === "fav" ? favs.has(v.id) : v.lang === filter)) &&
+    (!q || v.name.toLowerCase().includes(q) || v.id.includes(q) || v.lang_label.toLowerCase().includes(q)));
+  items.sort((a, b) => (favs.has(b.id) - favs.has(a.id)));
+  let html = "";
+  let lastGroup = null;
+  for (const v of items) {
+    const group = favs.has(v.id) ? "⭐ Favoritas" : `${v.flag} ${v.lang_label}`;
+    if (group !== lastGroup) { html += `<div class="group-title">${group}</div>`; lastGroup = group; }
+    html += `<div class="voice ${v.id === state.config.voice ? "selected" : ""}" data-id="${v.id}">
+      <div class="avatar">${v.gender === "f" ? "👩" : "👨"}</div>
+      <div class="info"><div class="vname">${esc(v.name)}</div><div class="vsub">${v.flag} ${esc(v.lang_label)} · ${v.gender === "f" ? "feminina" : "masculina"}</div></div>
+      <button class="star ${favs.has(v.id) ? "on" : ""}" title="Favoritar">${favs.has(v.id) ? "★" : "☆"}</button>
+      <button class="play" title="Ouvir prévia">▶</button>
+    </div>`;
+  }
+  list.innerHTML = html || `<div class="empty">Nenhuma voz encontrada.</div>`;
+  $("#current-voice").textContent = voiceLabel(state.config.voice);
+}
+
+$("#voice-list").addEventListener("click", (e) => {
+  const row = e.target.closest(".voice");
+  if (!row) return;
+  const id = row.dataset.id;
+  if (e.target.closest(".star")) {
+    const favs = new Set(state.config.favorites || []);
+    favs.has(id) ? favs.delete(id) : favs.add(id);
+    saveConfig({ favorites: [...favs] });
+    renderVoices();
+    return;
+  }
+  if (e.target.closest(".play")) {
+    previewVoice(id, e.target.closest(".play"));
+    return;
+  }
+  saveConfig({ voice: id });
+  renderVoices();
+  renderMixSelect();
+});
+$("#voice-search").addEventListener("input", renderVoices);
+
+async function playBlob(blob) {
+  state.player.pause();
+  if (state.player.src) URL.revokeObjectURL(state.player.src);
+  state.player.src = URL.createObjectURL(blob);
+  await state.player.play();
+}
+
+async function previewVoice(id, btn, extra = "") {
+  if (btn) btn.classList.add("busy");
+  try {
+    const sp = parseFloat(state.config.speed || 1).toFixed(2);
+    const blob = await api(`/api/preview/${id}?speed=${sp}${extra}`);
+    await playBlob(blob);
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    if (btn) btn.classList.remove("busy");
+  }
+}
+
+// ====================================================================== ajustes
+function bindRange(id, fmt) {
+  const el = $(`#${id}`);
+  const out = () => {
+    if (id === "speed") $("#speed-val").textContent = `${parseFloat(el.value).toFixed(2)}x`;
+    if (id === "pause_ms") $("#pause-val").textContent = `${el.value} ms`;
+    if (id === "mix_weight") updateMixLabel();
+  };
+  el.value = state.config[id];
+  out();
+  el.addEventListener("input", () => { out(); saveConfig({ [id]: fmt(el.value) }); updateStats(); });
+}
+
+function bindCheck(id) {
+  const el = $(`#${id}`);
+  el.checked = !!state.config[id];
+  el.addEventListener("change", () => {
+    saveConfig({ [id]: el.checked });
+    if (id === "mix_enabled") $("#mix-box").classList.toggle("hidden", !el.checked);
+  });
+}
+
+function renderMixSelect() {
+  const sel = $("#mix_voice");
+  const main = voiceById(state.config.voice);
+  sel.innerHTML = state.voices.filter((v) => v.id !== state.config.voice)
+    .map((v) => `<option value="${v.id}">${v.flag} ${esc(v.name)} — ${esc(v.lang_label)}</option>`).join("");
+  sel.value = state.config.mix_voice;
+  if (!sel.value) { sel.selectedIndex = 0; saveConfig({ mix_voice: sel.value }); }
+  updateMixLabel();
+  return main;
+}
+function updateMixLabel() {
+  const w = parseInt($("#mix_weight").value || 70, 10);
+  $("#mix-label").textContent = `${w}% ${voiceLabel(state.config.voice)}  ·  ${100 - w}% ${voiceLabel(state.config.mix_voice)}`;
+}
+$("#mix_voice").addEventListener("change", (e) => { saveConfig({ mix_voice: e.target.value }); updateMixLabel(); });
+$("#btn-mix-preview").onclick = (e) => previewVoice(state.config.voice, e.target,
+  `&mix=${state.config.mix_voice}&w=${state.config.mix_weight}`);
+
+// ====================================================================== geração
+function generationParams(extra = {}) {
+  const c = state.config;
+  return {
+    text: text.value, name: $("#name").value.trim(), voice: c.voice,
+    mix_enabled: c.mix_enabled, mix_voice: c.mix_voice, mix_weight: c.mix_weight,
+    speed: parseFloat(c.speed), pause_ms: parseInt(c.pause_ms, 10), format: c.format,
+    srt: c.srt, words_json: c.words_json, normalize: c.normalize, ...extra,
+  };
+}
+
+let mainJob = null;
+async function generate() {
+  if (!text.value.trim()) { toast("Escreva o texto da narração primeiro.", true); text.focus(); return; }
+  try {
+    const { job } = await api("/api/generate", generationParams());
+    mainJob = job.id;
+    state.watching.add(job.id);
+    $("#btn-generate").disabled = true;
+    $("#progress-wrap").classList.remove("hidden");
+    $("#result").classList.add("hidden");
+    setProgress(0, "Na fila…");
+    pollJobs();
+  } catch (e) { toast(e.message, true); }
+}
+$("#btn-generate").onclick = generate;
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey && e.key === "Enter" && $("#tab-narrar").classList.contains("active")) { e.preventDefault(); generate(); }
+});
+$("#btn-cancel").onclick = () => mainJob && api(`/api/jobs/${mainJob}/cancel`, {});
+
+function setProgress(p, label) {
+  $("#progress-bar").style.width = `${Math.round(p * 100)}%`;
+  $("#progress-text").textContent = label;
+}
+
+function showResult(entry) {
+  $("#result").classList.remove("hidden");
+  $("#result-audio").src = `/media/${entry.id}?t=${encodeURIComponent(TOKEN)}&v=${Date.now()}`;
+  $("#result-audio").play().catch(() => {});
+  const extras = [entry.srt ? "legenda .srt" : "", entry.words ? "tempos .json" : ""].filter(Boolean).join(" + ");
+  $("#result-meta").textContent = `${fmtDur(entry.duration)} · ${voiceLabel(entry.voice)}${entry.mix_voice ? ` + ${voiceLabel(entry.mix_voice)}` : ""}${extras ? ` · ${extras}` : ""}`;
+  $("#result-file").textContent = entry.file;
+  $("#btn-result-folder").onclick = () => api("/api/open", { id: entry.id });
+}
+
+let pollTimer = null;
+async function pollJobs() {
+  clearTimeout(pollTimer);
+  let jobs = [];
+  try { ({ jobs } = await api("/api/jobs")); } catch (_) { pollTimer = setTimeout(pollJobs, 1500); return; }
+  const active = jobs.filter((j) => ["queued", "running"].includes(j.status));
+  // fila flutuante
+  const q = $("#queue");
+  const shown = jobs.filter((j) => state.watching.has(j.id)).slice(0, 6);
+  q.classList.toggle("hidden", !active.length);
+  q.innerHTML = shown.map((j) => `<div class="qitem"><span>${j.status === "done" ? "✅" : j.status === "error" ? "⚠️" : j.status === "cancelled" ? "⏹️" : "⏳"}</span>
+    <span style="width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(j.name || "Narração")}</span>
+    <div class="qbar"><div style="width:${Math.round(j.progress * 100)}%"></div></div></div>`).join("");
+  // job principal
+  const mj = jobs.find((j) => j.id === mainJob);
+  if (mj) {
+    if (mj.status === "queued") setProgress(0, "Na fila…");
+    if (mj.status === "running") setProgress(mj.progress, state.engineState === "loading" ? "Carregando modelo…" : `Gerando… ${Math.round(mj.progress * 100)}%`);
+    if (["done", "error", "cancelled"].includes(mj.status)) {
+      $("#btn-generate").disabled = false;
+      $("#progress-wrap").classList.add("hidden");
+      if (mj.status === "done") { showResult(mj.result); toast("Narração pronta! 🎉"); }
+      if (mj.status === "error") toast(mj.error || "Falha na geração", true, 6000);
+      if (mj.status === "cancelled") toast("Geração cancelada.");
+      mainJob = null;
+    }
+  }
+  updateBatchStatus(jobs);
+  if (active.length || mainJob) pollTimer = setTimeout(pollJobs, 600);
+}
+
+// ========================================================================= lote
+const batch = [];
+function renderBatch() {
+  $("#batch-list").innerHTML = batch.map((b, i) => `<div class="batch-item">
+    <span>📄</span><span class="bname">${esc(b.name)}</span>
+    <span class="muted">${b.text.trim().split(/\s+/).length} palavras</span>
+    <span class="bstatus ${b.status}">${b.label || "aguardando"}</span>
+    ${b.entry ? `<button class="ghost small" data-open="${b.entry.id}">📁</button>` : `<button class="ghost small" data-rm="${i}">✕</button>`}
+  </div>`).join("");
+  $("#btn-batch-run").disabled = !batch.some((b) => !b.job);
+}
+async function addBatchFiles(files) {
+  for (const f of files) {
+    if (!/\.txt$/i.test(f.name) && f.type !== "text/plain") continue;
+    batch.push({ name: f.name.replace(/\.txt$/i, ""), text: await f.text(), status: "" });
+  }
+  renderBatch();
+}
+$("#btn-pick-batch").onclick = () => $("#batch-input").click();
+$("#batch-input").onchange = async (e) => { const files = [...e.target.files]; e.target.value = ""; await addBatchFiles(files); };
+const dz = $("#dropzone");
+["dragenter", "dragover"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("over"); }));
+["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("over"); }));
+dz.addEventListener("drop", (e) => addBatchFiles([...e.dataTransfer.files]));
+$("#batch-list").addEventListener("click", (e) => {
+  const rm = e.target.closest("[data-rm]");
+  if (rm) { batch.splice(parseInt(rm.dataset.rm, 10), 1); renderBatch(); }
+  const op = e.target.closest("[data-open]");
+  if (op) api("/api/open", { id: op.dataset.open });
+});
+$("#btn-batch-clear").onclick = () => { batch.length = 0; renderBatch(); };
+$("#btn-batch-run").onclick = async () => {
+  for (const b of batch) {
+    if (b.job) continue;
+    try {
+      const { job } = await api("/api/generate", generationParams({ text: b.text, name: b.name }));
+      b.job = job.id; b.status = ""; b.label = "na fila";
+      state.watching.add(job.id);
+    } catch (e) { b.status = "error"; b.label = e.message; }
+  }
+  renderBatch();
+  pollJobs();
+};
+function updateBatchStatus(jobs) {
+  let changed = false;
+  for (const b of batch) {
+    const j = b.job && jobs.find((x) => x.id === b.job);
+    if (!j) continue;
+    const label = { queued: "na fila", running: `gerando ${Math.round(j.progress * 100)}%`, done: "✅ pronto", error: `⚠️ ${j.error}`, cancelled: "cancelado" }[j.status];
+    if (label !== b.label) {
+      b.label = label; b.status = j.status === "done" ? "done" : j.status === "error" ? "error" : "";
+      if (j.status === "done") b.entry = j.result;
+      changed = true;
+    }
+  }
+  if (changed) renderBatch();
+}
+
+// ==================================================================== pronúncia
+function dictRow(e = { word: "", say: "" }) {
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td><input type="text" class="d-word" value="${esc(e.word)}" placeholder="ex.: btop"></td>
+    <td><input type="text" class="d-say" value="${esc(e.say)}" placeholder="ex.: bee top"></td>
+    <td><button class="ghost small d-test" title="Ouvir">▶</button> <button class="ghost small danger d-del" title="Remover">✕</button></td>`;
+  return tr;
+}
+async function loadDict() {
+  const { entries } = await api("/api/dict");
+  const body = $("#dict-body");
+  body.innerHTML = "";
+  entries.forEach((e) => body.appendChild(dictRow(e)));
+  if (!entries.length) body.appendChild(dictRow());
+}
+$("#btn-dict-add").onclick = () => { const r = dictRow(); $("#dict-body").appendChild(r); $(".d-word", r).focus(); };
+$("#dict-body").addEventListener("click", async (e) => {
+  const tr = e.target.closest("tr");
+  if (e.target.closest(".d-del")) { tr.remove(); return; }
+  if (e.target.closest(".d-test")) {
+    const say = $(".d-say", tr).value.trim();
+    if (!say) return;
+    const btn = e.target.closest(".d-test");
+    btn.classList.add("busy");
+    try { await playBlob(await api("/api/speak", { text: say, voice: state.config.voice, speed: state.config.speed })); } catch (err) { toast(err.message, true); }
+    btn.classList.remove("busy");
+  }
+});
+$("#btn-dict-save").onclick = async () => {
+  const entries = $$("#dict-body tr").map((tr) => ({ word: $(".d-word", tr).value, say: $(".d-say", tr).value }));
+  const r = await api("/api/dict", { entries });
+  $("#dict-status").textContent = `✅ ${r.entries.length} palavra(s) salvas`;
+  setTimeout(() => ($("#dict-status").textContent = ""), 3000);
+};
+
+// ==================================================================== histórico
+async function loadHistory() {
+  const { items } = await api("/api/history");
+  const list = $("#history-list");
+  if (!items.length) { list.innerHTML = `<div class="empty">Nenhuma narração ainda. Gere a primeira na aba Narrar! 🎙️</div>`; return; }
+  list.innerHTML = items.map((h) => `<div class="hist-item" data-id="${h.id}">
+    <div class="hist-top">
+      <span class="hname">${esc(h.name)}</span>
+      <span class="muted">${new Date(h.created * 1000).toLocaleString("pt-BR")}</span>
+    </div>
+    <div class="muted">${voiceLabel(h.voice)}${h.mix_voice ? ` + ${voiceLabel(h.mix_voice)} (${h.mix_weight}%)` : ""} · ${fmtDur(h.duration)} · ${String(h.format).toUpperCase()} · ${h.speed}x${h.srt ? " · SRT" : ""}</div>
+    <div class="hist-text">${esc(h.text)}</div>
+    <div class="hist-actions">
+      ${h.exists ? `<button class="ghost small h-play">▶ Ouvir</button><button class="ghost small h-open">📁 Mostrar na pasta</button>` : `<span class="muted">⚠️ arquivo não encontrado</span>`}
+      <button class="ghost small h-reuse">✏️ Reusar texto</button>
+      <button class="ghost small danger h-del">🗑️ Remover</button>
+    </div>
+  </div>`).join("");
+  list.dataset.items = JSON.stringify(items.map((h) => ({ id: h.id, text: h.text, voice: h.voice, name: h.name })));
+}
+$("#history-list").addEventListener("click", async (e) => {
+  const item = e.target.closest(".hist-item");
+  if (!item) return;
+  const id = item.dataset.id;
+  const data = JSON.parse($("#history-list").dataset.items || "[]").find((x) => x.id === id) || {};
+  if (e.target.closest(".h-play")) {
+    let audio = $("audio", item);
+    if (!audio) {
+      audio = document.createElement("audio");
+      audio.controls = true;
+      audio.src = `/media/${id}?t=${encodeURIComponent(TOKEN)}`;
+      item.appendChild(audio);
+    }
+    audio.play();
+  }
+  if (e.target.closest(".h-open")) api("/api/open", { id });
+  if (e.target.closest(".h-reuse")) {
+    text.value = data.text || "";
+    updateStats();
+    $(".tab[data-tab=narrar]").click();
+    toast("Texto copiado para o editor.");
+  }
+  if (e.target.closest(".h-del")) {
+    const delFiles = confirm("Remover do histórico.\n\nOK = apagar também o arquivo de áudio\nCancelar = manter o arquivo no disco");
+    await api("/api/history/delete", { id, delete_files: delFiles });
+    loadHistory();
+  }
+});
+$("#btn-open-out").onclick = () => api("/api/open", {});
+
+// =============================================================== configurações
+$("#btn-settings").onclick = () => { $("#output_dir").value = state.config.output_dir; $("#settings").classList.remove("hidden"); };
+$("#btn-settings-close").onclick = () => $("#settings").classList.add("hidden");
+$("#settings").addEventListener("click", (e) => { if (e.target.id === "settings") $("#settings").classList.add("hidden"); });
+$("#output_dir").addEventListener("change", (e) => saveConfig({ output_dir: e.target.value.trim() }));
+$("#btn-pick-folder").onclick = async () => {
+  toast("Escolha a pasta na janela que abriu…");
+  const { folder } = await api("/api/pick-folder", {});
+  if (folder) { state.config.output_dir = folder; $("#output_dir").value = folder; toast("Pasta atualizada!"); }
+};
+$("#btn-open-folder").onclick = () => api("/api/open", { path: $("#output_dir").value });
+
+// ====================================================================== status
+async function refreshState() {
+  try {
+    const s = await api("/api/state");
+    const e = s.engine;
+    state.engineState = e.state;
+    const pill = $("#engine-pill");
+    pill.className = `pill ${e.state}`;
+    pill.textContent = { ready: `● Pronto · ${e.device.toUpperCase()}`, loading: "● Carregando modelo…", error: "● Erro no motor", idle: "● Iniciando…" }[e.state] + (e.fake ? " (teste)" : "");
+    pill.title = e.message || "";
+    $("#engine-info").textContent = `${e.device.toUpperCase()}${e.fake ? " (modo de teste)" : ""}`;
+    $("#app-version").textContent = s.version;
+    if (e.state !== "ready" && e.state !== "error") setTimeout(refreshState, 1500);
+  } catch (_) { setTimeout(refreshState, 3000); }
+}
+setInterval(() => api("/api/heartbeat", {}).catch(() => {}), 15000);
+
+// ======================================================================= início
+async function init() {
+  const [s, v] = await Promise.all([api("/api/state"), api("/api/voices")]);
+  state.config = s.config;
+  state.voices = v.voices;
+  state.languages = v.languages;
+  renderLangFilter();
+  renderVoices();
+  renderMixSelect();
+  bindRange("speed", parseFloat);
+  bindRange("pause_ms", (x) => parseInt(x, 10));
+  bindRange("mix_weight", (x) => parseInt(x, 10));
+  ["srt", "words_json", "normalize", "mix_enabled"].forEach(bindCheck);
+  $("#mix-box").classList.toggle("hidden", !state.config.mix_enabled);
+  const fmt = $("#format");
+  fmt.value = state.config.format;
+  fmt.onchange = () => saveConfig({ format: fmt.value });
+  updateStats();
+  refreshState();
+  api("/api/heartbeat", {}).catch(() => {});
+  pollJobs();
+}
+init().catch((e) => toast(`Não consegui conectar ao Locutor: ${e.message}`, true, 10000));
