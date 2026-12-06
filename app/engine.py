@@ -62,7 +62,9 @@ class Engine:
                     pref = cfg.get("device", "auto")
                     self.device = "cuda" if pref != "cpu" and torch.cuda.is_available() else "cpu"
                     if self.device == "cuda":
-                        torch.backends.cudnn.benchmark = True
+                        # NÃO usar cudnn.benchmark: o tamanho de cada frase muda e ele
+                        # re-testaria os algoritmos a cada frase nova (deixava a GPU lenta)
+                        torch.backends.cudnn.benchmark = False
                     else:
                         torch.set_num_threads(max(1, (os.cpu_count() or 4) - 1))
                     cfg_path, model_path = _local("config.json"), _local("kokoro-v1_0.pth")

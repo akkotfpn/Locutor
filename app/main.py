@@ -27,6 +27,9 @@ import webbrowser
 sys.path.insert(0, str(Path(__file__).parent))
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+# cache maior para os kernels da GPU compilados na hora (placas novas, ex.: RTX 50)
+os.environ.setdefault("CUDA_CACHE_MAXSIZE", str(4 * 1024 ** 3))
+os.environ.setdefault("CUDA_MODULE_LOADING", "LAZY")
 warnings.filterwarnings("ignore")
 
 import storage  # noqa: E402
