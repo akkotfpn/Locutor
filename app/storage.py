@@ -32,6 +32,10 @@ DEFAULT_CONFIG = {
     "output_dir": default_output_dir(),
     "favorites": ["bm_lewis", "am_michael"],
     "lang_filter": "all",
+    "lang_voices": {"a": "am_michael", "b": "bm_lewis", "p": "pf_dora", "e": "ef_dora",
+                    "f": "ff_siwis", "i": "if_sara", "h": "hf_alpha", "j": "jf_alpha",
+                    "z": "zf_xiaoxiao"},
+    "check_updates": True,
 }
 
 DEFAULT_DICT = [
@@ -55,6 +59,22 @@ def _write(path: Path, value):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(value, f, ensure_ascii=False, indent=2)
     os.replace(tmp, path)
+
+
+# ---------- token da interface ----------
+def app_token() -> str:
+    """Token fixo por instalação: a janela continua válida depois de reiniciar o app."""
+    import secrets
+    path = data_dir() / "token.txt"
+    try:
+        tok = path.read_text(encoding="utf-8").strip()
+        if len(tok) >= 16:
+            return tok
+    except OSError:
+        pass
+    tok = secrets.token_urlsafe(18)
+    path.write_text(tok, encoding="utf-8")
+    return tok
 
 
 # ---------- configuração ----------

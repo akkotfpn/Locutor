@@ -17,6 +17,7 @@
     <button class="tab" data-tab="historico">🕘 Histórico</button>
   </nav>
   <div class="top-right">
+    <button id="update-chip" class="pill update hidden"></button>
     <button id="engine-pill" class="pill" title="Diagnóstico do motor">…</button>
     <button id="btn-settings" class="icon-btn" title="Configurações">⚙️</button>
   </div>
@@ -36,6 +37,7 @@
             </div>
           </div>
           <textarea id="text" placeholder="Insira a narração aqui…&#10;&#10;Dica: cada parágrafo ganha uma pausa no final."></textarea>
+          <div id="lang-warn" class="lang-warn hidden"><span id="lang-warn-text"></span><button id="btn-lang-switch" class="primary small-btn"></button><button id="btn-lang-dismiss" class="ghost small">Ignorar</button></div>
           <div class="stats"><span id="stat-words">0 palavras</span><span id="stat-chars">0 caracteres</span><span id="stat-dur">~0s</span></div>
         </div>
 
@@ -109,7 +111,7 @@
   <!-- ============================== LOTE -->
   <section id="tab-lote" class="page">
     <div class="card">
-      <div class="card-head"><h2>Narração em lote</h2><span class="muted">Usa a voz e os ajustes da aba Narrar</span></div>
+      <div class="card-head"><h2>Narração em lote</h2><span class="muted">Detecta o idioma de cada arquivo e escolhe a voz — dá para trocar em cada um</span></div>
       <div id="dropzone" class="dropzone">
         <p>Arraste arquivos <b>.txt</b> aqui<br><span class="muted">ou</span></p>
         <button id="btn-pick-batch" class="ghost">Escolher arquivos</button>
@@ -162,7 +164,7 @@
         <button id="btn-open-folder" class="ghost">Abrir</button>
       </div>
     </label>
-    <p class="muted small-text">Motor: <span id="engine-info"></span> · Versão <span id="app-version"></span></p>
+    <p class="muted small-text">Motor: <span id="engine-info"></span> · Versão <span id="app-version"></span> · <button id="btn-check-update" class="ghost small">Procurar atualização</button></p>
     <p class="muted small-text">Voz: Kokoro-82M (Apache 2.0). Tudo roda no seu computador — nenhum texto sai da sua máquina.</p>
   </div>
 </div>

@@ -192,3 +192,10 @@ button.pill:hover { border-color: var(--cyan); }
 .diag-table td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
 .diag-table td:first-child { color: var(--muted); width: 140px; }
 .diag-table td:last-child { word-break: break-all; }
+
+/* ---------- v1.2 */
+.lang-warn { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 10px; background: var(--cyan-dim); border: 1px solid rgba(34,211,238,.4); font-size: 13px; }
+.lang-warn span { flex: 1; min-width: 200px; }
+.small-btn { padding: 6px 12px; font-size: 12px; }
+.pill.update { color: #04121f; background: var(--orange); border-color: var(--orange); font-weight: 700; }
+.batch-item .bvoice { padding: 4px 8px; font-size: 12px; max-width: 170px; }

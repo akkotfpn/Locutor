@@ -21,7 +21,9 @@ import langpacks
 import storage
 import voices
 
-VERSION = "1.1.0"
+import updater
+
+VERSION = updater.current_version()
 WEB_DIR = Path(__file__).parent / "web"
 log = logging.getLogger("locutor.server")
 
@@ -248,6 +250,8 @@ class App:
         self.engine = eng.Engine()
         self.jobs = JobQueue(self.engine)
         self.installer = langpacks.Installer()
+        self.updater = updater.Updater()
+        self.exit_event = threading.Event()
         self.last_beat = None
         self.started = time.time()
 
@@ -373,6 +377,12 @@ def make_handler(app: App):
                     return self._json({"items": items})
                 if path == "/api/dict":
                     return self._json({"entries": storage.load_dict()})
+                if path == "/api/update":
+                    force = (qs.get("force") or ["0"])[0] == "1"
+                    if not storage.load_config().get("check_updates", True) and not force:
+                        return self._json({"current": VERSION, "available": False,
+                                           "state": app.updater.state, "message": app.updater.message})
+                    return self._json(app.updater.check(force))
                 if path == "/api/langs":
                     return self._json(lang_status(app))
                 if path == "/api/diag":
@@ -413,6 +423,15 @@ def make_handler(app: App):
             if path == "/api/install-lang":
                 started = app.installer.start(body.get("pack", ""))
                 return self._json({"started": started, **lang_status(app)})
+            if path == "/api/update/apply":
+                return self._json({"started": app.updater.apply()})
+            if path == "/api/restart":
+                if app.jobs.busy():
+                    return self._err("Espere as narrações da fila terminarem antes de reiniciar.")
+                flags = 0x00000008 | 0x00000200 if sys.platform.startswith("win") else 0
+                subprocess.Popen(updater.restart_cmd(), creationflags=flags, close_fds=True)
+                threading.Timer(0.4, app.exit_event.set).start()
+                return self._json({"ok": True})
             if path == "/api/engine/reload":
                 app.engine.reset()
                 threading.Thread(target=app.warmup, daemon=True).start()

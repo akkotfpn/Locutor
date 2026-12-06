@@ -18,7 +18,9 @@ Interface simples em cima do <a href="https://github.com/hexgrad/kokoro">Kokoro-
 - **Legendas automáticas (.srt)** com o tempo real de cada palavra (vozes em inglês).
 - **Tempos das palavras (.json)** — útil para sincronizar legendas animadas em editores de vídeo.
 - **Dicionário de pronúncia** — ensine como falar siglas e nomes difíceis (ex.: `btop` → `bee top`).
-- **Narração em lote** — arraste vários `.txt` e gere todos de uma vez.
+- **Detecção de idioma** — se o texto estiver em português e a voz for inglesa, o app avisa e sugere a voz certa.
+- **Narração em lote** — arraste vários `.txt` e gere todos de uma vez; cada arquivo ganha a voz do idioma dele (dá para trocar).
+- **Atualização automática** — quando sai versão nova no GitHub, aparece um botão laranja no topo: um clique baixa, instala e reinicia.
 - **Histórico** — ouça de novo, abra a pasta ou reaproveite o texto de narrações anteriores.
 - Salva em **WAV ou MP3**, com volume normalizado.
 - **100% local**: nenhum texto sai do seu computador.
@@ -57,7 +59,7 @@ Clique no indicador do motor no topo (ex.: "● Erro no motor") para abrir o **D
 
 ## 🔄 Atualizar ou reinstalar
 
-Baixe o ZIP novo e substitua os arquivos (pode manter a pasta `.venv`). Para reinstalar do zero, apague a pasta `.venv` e abra o `Locutor.bat` de novo. Suas configurações, histórico e dicionário ficam em `%APPDATA%\Locutor`.
+A partir da versão 1.2 o próprio app avisa quando tem versão nova (botão laranja no topo) e se atualiza sozinho — também dá para procurar em ⚙️ Configurações. Para atualizar na mão, baixe o ZIP novo e substitua os arquivos (pode manter a pasta `.venv`). Para reinstalar do zero, apague a pasta `.venv` e abra o `Locutor.bat` de novo. Suas configurações, histórico e dicionário ficam em `%APPDATA%\Locutor`.
 
 ## 🛠️ Para desenvolvedores
 
@@ -68,6 +70,8 @@ app/
   engine.py        Kokoro: síntese, mistura de vozes, tempos das palavras, SRT
   voices.py        catálogo de vozes e idiomas
   storage.py       configurações, histórico e dicionário (JSON)
+  langpacks.py     instalação sob demanda do japonês e chinês
+  updater.py       atualização a partir do GitHub (arquivo VERSION)
   setup_models.py  baixa o modelo na instalação
   web/             interface (HTML/CSS/JS puro, sem build)
 Locutor.bat        instalador + inicializador para Windows

@@ -37,6 +37,63 @@ function toast(msg, isError = false, ms = 3200) {
 const fmtDur = (s) => s < 60 ? `${Math.round(s)}s` : `${Math.floor(s / 60)}min ${String(Math.round(s % 60)).padStart(2, "0")}s`;
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
+// ============================================================ idioma do texto
+const STOP = {
+  en: "the and you your is are to of this that it on for with what how just now right be can".split(" "),
+  p: "de que não você para com uma os as do da em é seu sua isso mais mas está como aqui agora".split(" "),
+  e: "el la que de y los las tu para con es una por más del pero está como aquí ahora".split(" "),
+  f: "le la les et vous de des est pour une pas que dans votre ce qui sur avec mais".split(" "),
+  i: "il la che di e per una non sono del della questo tuo con ma come qui ora".split(" "),
+};
+const FAMILY = { a: "en", b: "en" };
+const famOf = (lang) => FAMILY[lang] || lang;
+
+function scriptCounts(t) {
+  return {
+    kana: (t.match(/[\u3040-\u30ff]/g) || []).length,
+    han: (t.match(/[\u4e00-\u9fff]/g) || []).length,
+    deva: (t.match(/[\u0900-\u097f]/g) || []).length,
+    letters: (t.match(/\p{L}/gu) || []).length || 1,
+  };
+}
+function detectLang(t) {
+  const s = t.slice(0, 3000);
+  if (s.trim().length < 12) return null;
+  const c = scriptCounts(s);
+  if (c.kana > 3 || (c.kana > 0 && c.han > 0)) return "j";
+  if (c.han / c.letters > 0.3) return "z";
+  if (c.deva / c.letters > 0.3) return "h";
+  const words = s.toLowerCase().match(/\p{L}+/gu) || [];
+  let best = null; let bestScore = 1;
+  for (const [lang, list] of Object.entries(STOP)) {
+    const set = new Set(list);
+    const score = words.filter((w) => set.has(w)).length;
+    if (score > bestScore) { best = lang; bestScore = score; }
+  }
+  return best;
+}
+const LANG_NAMES = { en: "inglês", p: "português", e: "espanhol", f: "francês", i: "italiano", h: "hindi", j: "japonês", z: "chinês" };
+
+function voiceForLang(fam) {
+  // voz atual se já for do idioma; senão a última usada nele; senão uma favorita; senão a primeira
+  if (famOf(state.config.voice[0]) === fam) return state.config.voice;
+  const remembered = state.config.lang_voices || {};
+  const langs = fam === "en" ? ["b", "a"] : [fam];
+  for (const l of langs) if (remembered[l] && voiceById(remembered[l])) return remembered[l];
+  const favs = (state.config.favorites || []).filter((id) => langs.includes(id[0]));
+  if (favs.length) return favs[0];
+  const any = state.voices.find((v) => langs.includes(v.lang));
+  return any ? any.id : state.config.voice;
+}
+
+function textMetrics(t) {
+  const c = scriptCounts(t);
+  const cjk = c.kana + c.han;
+  const latinWords = (t.replace(/[\u3040-\u30ff\u4e00-\u9fff]/g, " ").match(/\S+/g) || []).length;
+  // ~2.5 palavras/s em línguas ocidentais; ~7 caracteres/s em japonês e chinês
+  return { cjk, words: latinWords, seconds: latinWords / 2.5 + cjk / 7 };
+}
+
 // ======================================================================= estado
 const state = { config: {}, voices: [], languages: {}, player: new Audio(), watching: new Set() };
 
@@ -66,13 +123,30 @@ const text = $("#text");
 text.value = localStorage.getItem("locutor-draft") || "";
 function updateStats() {
   const t = text.value.trim();
-  const words = t ? t.split(/\s+/).length : 0;
+  const m = textMetrics(t);
   const speed = parseFloat(state.config.speed || 1);
-  $("#stat-words").textContent = `${words} palavra${words === 1 ? "" : "s"}`;
+  $("#stat-words").textContent = m.cjk > m.words ? `${m.cjk} ideogramas/kana` : `${m.words} palavra${m.words === 1 ? "" : "s"}`;
   $("#stat-chars").textContent = `${t.length} caracteres`;
-  $("#stat-dur").textContent = `~${fmtDur(words / 2.5 / speed)}`;
+  $("#stat-dur").textContent = `~${fmtDur(m.seconds / speed)}`;
   localStorage.setItem("locutor-draft", text.value);
+  checkLangMismatch();
 }
+
+function checkLangMismatch() {
+  const bar = $("#lang-warn");
+  if (!bar || !state.voices.length) return;
+  const fam = detectLang(text.value);
+  const vfam = famOf((state.config.voice || "a")[0]);
+  if (!fam || fam === vfam || dismissedLang === fam) { bar.classList.add("hidden"); return; }
+  const suggestion = voiceForLang(fam);
+  const v = voiceById(state.config.voice);
+  $("#lang-warn-text").innerHTML = `🌐 O texto parece estar em <b>${LANG_NAMES[fam]}</b>, mas a voz <b>${esc(v ? v.name : "")}</b> fala ${LANG_NAMES[vfam]}.`;
+  const btn = $("#btn-lang-switch");
+  btn.textContent = `Usar ${voiceLabel(suggestion)}`;
+  btn.dataset.voice = suggestion;
+  bar.classList.remove("hidden");
+}
+let dismissedLang = null;
 text.addEventListener("input", updateStats);
 $("#btn-clear").onclick = () => { text.value = ""; updateStats(); text.focus(); };
 $("#btn-open-txt").onclick = () => $("#txt-input").click();
@@ -188,10 +262,16 @@ $("#voice-list").addEventListener("click", (e) => {
     previewVoice(id, e.target.closest(".play"));
     return;
   }
-  saveConfig({ voice: id });
+  selectVoice(id);
+});
+
+function selectVoice(id) {
+  const lv = { ...(state.config.lang_voices || {}), [id[0]]: id };
+  saveConfig({ voice: id, lang_voices: lv });
   renderVoices();
   renderMixSelect();
-});
+  checkLangMismatch();
+}
 $("#voice-search").addEventListener("input", renderVoices);
 
 async function playBlob(blob) {
@@ -203,7 +283,7 @@ async function playBlob(blob) {
 
 async function previewVoice(id, btn, extra = "") {
   if (packNeededFor(id)) {
-    saveConfig({ voice: id }); renderVoices(); renderMixSelect();
+    selectVoice(id);
     toast("Essa voz precisa de um pacote extra — instale pelo aviso acima da lista.", true, 5000);
     return;
   }
@@ -365,19 +445,30 @@ const batch = [];
 function renderBatch() {
   $("#batch-list").innerHTML = batch.map((b, i) => `<div class="batch-item">
     <span>📄</span><span class="bname">${esc(b.name)}</span>
-    <span class="muted">${b.text.trim().split(/\s+/).length} palavras</span>
+    <span class="muted">${b.metrics.cjk > b.metrics.words ? `${b.metrics.cjk} caracteres` : `${b.metrics.words} palavras`} · ~${fmtDur(b.metrics.seconds)}</span>
+    <select class="bvoice" data-i="${i}" ${b.job ? "disabled" : ""}>${voiceOptions(b.voice)}</select>
     <span class="bstatus ${b.status}">${b.label || "aguardando"}</span>
     ${b.entry ? `<button class="ghost small" data-open="${b.entry.id}">📁</button>` : `<button class="ghost small" data-rm="${i}">✕</button>`}
   </div>`).join("");
   $("#btn-batch-run").disabled = !batch.some((b) => !b.job);
 }
+function voiceOptions(selected) {
+  return state.voices.map((v) => `<option value="${v.id}" ${v.id === selected ? "selected" : ""}>${v.flag} ${esc(v.name)}</option>`).join("");
+}
 async function addBatchFiles(files) {
   for (const f of files) {
     if (!/\.txt$/i.test(f.name) && f.type !== "text/plain") continue;
-    batch.push({ name: f.name.replace(/\.txt$/i, ""), text: await f.text(), status: "" });
+    const t = await f.text();
+    const fam = detectLang(t);
+    batch.push({ name: f.name.replace(/\.txt$/i, ""), text: t, status: "", metrics: textMetrics(t),
+      voice: fam ? voiceForLang(fam) : state.config.voice });
   }
   renderBatch();
 }
+$("#batch-list").addEventListener("change", (e) => {
+  const sel = e.target.closest(".bvoice");
+  if (sel) batch[parseInt(sel.dataset.i, 10)].voice = sel.value;
+});
 $("#btn-pick-batch").onclick = () => $("#batch-input").click();
 $("#batch-input").onchange = async (e) => { const files = [...e.target.files]; e.target.value = ""; await addBatchFiles(files); };
 const dz = $("#dropzone");
@@ -395,7 +486,10 @@ $("#btn-batch-run").onclick = async () => {
   for (const b of batch) {
     if (b.job) continue;
     try {
-      const { job } = await api("/api/generate", generationParams({ text: b.text, name: b.name }));
+      if (packNeededFor(b.voice)) { b.status = "error"; b.label = "⚠️ instale o pacote do idioma"; continue; }
+      const extra = { text: b.text, name: b.name, voice: b.voice };
+      if (b.voice !== state.config.voice) extra.mix_enabled = false; // mistura só vale para a voz principal
+      const { job } = await api("/api/generate", generationParams(extra));
       b.job = job.id; b.status = ""; b.label = "na fila";
       state.watching.add(job.id);
     } catch (e) { b.status = "error"; b.label = e.message; }
@@ -576,6 +670,51 @@ async function refreshState() {
 }
 setInterval(() => api("/api/heartbeat", {}).catch(() => {}), 15000);
 
+// ===================================================================== aviso de idioma
+$("#btn-lang-switch").onclick = (e) => { selectVoice(e.target.dataset.voice); toast(`Voz trocada para ${voiceLabel(e.target.dataset.voice)}.`); };
+$("#btn-lang-dismiss").onclick = () => { dismissedLang = detectLang(text.value); $("#lang-warn").classList.add("hidden"); };
+
+// ====================================================================== atualização
+async function checkUpdate(force = false) {
+  try {
+    const u = await api(`/api/update${force ? "?force=1" : ""}`);
+    const chip = $("#update-chip");
+    if (u.state === "running") { chip.textContent = "⏳ Atualizando…"; chip.classList.remove("hidden"); setTimeout(checkUpdate, 1500); return u; }
+    if (u.state === "restart") { chip.textContent = "🔄 Reiniciar para concluir"; chip.dataset.mode = "restart"; chip.classList.remove("hidden"); return u; }
+    if (u.state === "error") { toast(u.message, true, 8000); }
+    if (u.available) { chip.textContent = `⬆️ Versão ${u.latest} disponível`; chip.dataset.mode = "update"; chip.classList.remove("hidden"); }
+    else chip.classList.add("hidden");
+    return u;
+  } catch (_) { return null; }
+}
+$("#update-chip").onclick = async (e) => {
+  const chip = e.currentTarget;
+  if (chip.dataset.mode === "restart") return restartApp();
+  if (!confirm("Baixar e instalar a versão nova do Locutor agora?\n\nSuas configurações, histórico e narrações são mantidos.")) return;
+  await api("/api/update/apply", {});
+  chip.textContent = "⏳ Atualizando…";
+  setTimeout(checkUpdate, 1500);
+};
+async function restartApp() {
+  try { await api("/api/restart", {}); } catch (err) { toast(err.message, true); return; }
+  toast("Reiniciando o Locutor…", false, 20000);
+  const old = $("#app-version").textContent;
+  const t0 = Date.now();
+  const wait = async () => {
+    try {
+      const s = await api("/api/state");
+      if (s.version !== old || Date.now() - t0 > 15000) { location.reload(); return; }
+    } catch (_) { /* ainda reiniciando */ }
+    setTimeout(wait, 800);
+  };
+  setTimeout(wait, 2500);
+}
+$("#btn-check-update").onclick = async () => {
+  const u = await checkUpdate(true);
+  if (!u) toast("Não consegui verificar agora.", true);
+  else if (!u.available && u.state === "idle") toast(u.latest ? `Você já está na versão mais recente (${u.current}).` : "Sem acesso ao GitHub agora.");
+};
+
 // ======================================================================= início
 async function init() {
   const [s, v, l] = await Promise.all([api("/api/state"), api("/api/voices"), api("/api/langs")]);
@@ -597,6 +736,7 @@ async function init() {
   fmt.onchange = () => saveConfig({ format: fmt.value });
   updateStats();
   refreshState();
+  checkUpdate();
   api("/api/heartbeat", {}).catch(() => {});
   pollJobs();
 }

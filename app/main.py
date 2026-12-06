@@ -16,7 +16,6 @@ if not HAS_CONSOLE:
 import argparse
 import json
 import logging
-import secrets
 import shutil
 import subprocess
 import threading
@@ -35,6 +34,7 @@ from server import App, start_server  # noqa: E402
 
 DATA = storage.data_dir()
 INSTANCE = DATA / "instance.json"
+PREFERRED_PORT = 47811
 
 
 def setup_logging():
@@ -92,54 +92,68 @@ def open_window(url: str):
     return subprocess.Popen(args)
 
 
+def bind_server(app, preferred: int, attempts: int):
+    """Tenta a porta fixa (para a janela sobreviver a reinícios) e cai para uma livre."""
+    for i in range(attempts):
+        try:
+            return start_server(app, preferred)
+        except OSError:
+            time.sleep(0.5)
+    return start_server(app, 0)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Locutor")
-    ap.add_argument("--port", type=int, default=0)
+    ap.add_argument("--port", type=int, default=PREFERRED_PORT)
     ap.add_argument("--no-window", action="store_true", help="só o servidor (desenvolvimento)")
+    ap.add_argument("--attach", action="store_true",
+                    help="reinício: não abre janela nova, a janela atual recarrega sozinha")
     args = ap.parse_args()
 
     setup_logging()
     log = logging.getLogger("locutor")
 
-    existing = running_instance()
-    if existing and not args.no_window:
-        open_window(existing)
-        return
+    if args.attach:
+        time.sleep(1.5)  # espera a instância anterior liberar a porta
+    else:
+        existing = running_instance()
+        if existing and not args.no_window:
+            open_window(existing)
+            return
 
-    token = secrets.token_urlsafe(16)
-    app = App(token)
-    httpd = start_server(app, args.port)
+    app = App(storage.app_token())
+    httpd = bind_server(app, args.port, 20 if args.attach else 1)
     port = httpd.server_address[1]
-    INSTANCE.write_text(json.dumps({"port": port, "token": token, "pid": os.getpid()}),
+    INSTANCE.write_text(json.dumps({"port": port, "token": app.token, "pid": os.getpid()}),
                         encoding="utf-8")
-    url = f"http://127.0.0.1:{port}/?t={token}"
+    url = f"http://127.0.0.1:{port}/?t={app.token}"
     log.info("Locutor rodando em %s", url)
     threading.Thread(target=app.warmup, daemon=True, name="warmup").start()
 
     if args.no_window:
         print(url, flush=True)
-        while True:
-            time.sleep(3600)
-
-    proc = open_window(url)
-    t0 = time.time()
-    if proc is not None:
-        proc.wait()
-    # Se o navegador devolveu na hora (já estava aberto), acompanha pela "pulsação" da página.
-    if proc is None or time.time() - t0 < 8:
-        while True:
-            time.sleep(5)
-            beat = app.last_beat
-            idle = time.time() - (beat or t0)
-            if idle > (180 if beat else 300) and not app.jobs.busy():
-                break
+        app.exit_event.wait()
     else:
-        while app.jobs.busy():  # termina o que estiver na fila antes de sair
-            time.sleep(1)
+        proc = None if args.attach else open_window(url)
+        t0 = time.time()
+        while not app.exit_event.wait(1):
+            if proc is not None and proc.poll() is not None:
+                if time.time() - t0 < 8:
+                    proc = None  # o navegador entregou a janela a outro processo: usa a pulsação
+                elif not app.jobs.busy():
+                    break        # janela fechada
+                continue
+            if proc is None:
+                beat = app.last_beat
+                idle = time.time() - (beat or t0)
+                if idle > (180 if beat else 300) and not app.jobs.busy():
+                    break
     log.info("encerrando")
     try:
-        INSTANCE.unlink()
-    except OSError:
+        info = json.loads(INSTANCE.read_text(encoding="utf-8"))
+        if info.get("pid") == os.getpid():
+            INSTANCE.unlink()
+    except (OSError, ValueError):
         pass
     httpd.shutdown()
 
