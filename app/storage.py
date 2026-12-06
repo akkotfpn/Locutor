@@ -41,6 +41,8 @@ DEFAULT_CONFIG = {
     "check_updates": True,
     "device": "auto",          # auto | cpu  (auto usa a placa NVIDIA se o PyTorch com CUDA estiver instalado)
     "pending_gpu": None,       # troca de CPU/GPU agendada para o próximo início
+    "presets": [{"name": "Quick Kernel", "voice": "bm_lewis", "speed": 1.0, "pause_ms": 350,
+                 "mix_enabled": False, "mix_voice": "am_michael", "mix_weight": 70}],
     "ui_zoom": 100,
     "show_meters": True,
     "ask_save": True,          # perguntar onde salvar quando a narração termina

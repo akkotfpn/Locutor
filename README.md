@@ -20,6 +20,8 @@ Interface simples em cima do <a href="https://github.com/hexgrad/kokoro">Kokoro-
 - **Dicionário de pronúncia** — ensine como falar siglas e nomes difíceis (ex.: `btop` → `bee top`).
 - **Leitura sincronizada** — ao ouvir o resultado, a palavra falada fica destacada; clique numa palavra para pular até ela (vozes em inglês).
 - **Pausas no texto** — botão ⏸️ Pausa ou escreva `[pausa 1.5s]` onde quiser um respiro.
+- **Predefinições** — salve voz, velocidade, pausa e mistura com um nome (ex.: "Quick Kernel") e troque com um clique.
+- **Regerar é instantâneo** — trechos já narrados ficam em cache; mudou só um parágrafo, só ele é gerado de novo.
 - **Comparar favoritas** — toca o mesmo trecho com cada voz favorita, uma depois da outra.
 - **Faixa de progresso** no topo para instalações e atualizações (porcentagem, MB e tempo restante) e **medidores de CPU/GPU**.
 - **Notificação do Windows** quando uma narração ou lote termina com o app em segundo plano.

@@ -10,6 +10,7 @@ import re
 import threading
 import time
 import wave
+from collections import OrderedDict
 
 import numpy as np
 
@@ -31,6 +32,8 @@ class Engine:
         self._lock = threading.RLock()
         self._model = None
         self._pipes = {}
+        self._cache = OrderedDict()   # trechos já narrados: regerar com pequenas edições é instantâneo
+        self._cache_samples = 0
         self.device = "cpu"
         self.device_name = ""
         self.state = "idle"        # idle | loading | ready | error
@@ -111,6 +114,8 @@ class Engine:
         with self._lock:
             self._model = None
             self._pipes = {}
+            self._cache.clear()
+            self._cache_samples = 0
             self.state = "idle"
             self.message = ""
 
@@ -211,7 +216,30 @@ class Engine:
             audio = audio * (0.89 / peak)  # pico em -1 dBFS
         return audio.astype(np.float32), words
 
+    CACHE_MAX_SAMPLES = SR * 60 * 15  # ~15 min de áudio em memória
+
     def _kokoro_tts(self, text, voice, mix_voice, mix_weight, speed):
+        ck = (voice, mix_voice if mix_voice and mix_voice != voice and mix_weight < 0.999 else None,
+              round(mix_weight, 2), round(speed, 3), text)
+        hit = self._cache.get(ck)
+        if hit is not None:
+            self._cache.move_to_end(ck)
+            log.info("trecho reaproveitado do cache (%d caracteres)", len(text))
+            yield from hit
+            return
+        parts = []
+        t0 = time.time()
+        for part in self._kokoro_tts_raw(text, voice, mix_voice, mix_weight, speed):
+            parts.append(part)
+            yield part
+        log.info("trecho: %d caracteres em %.2fs", len(text), time.time() - t0)
+        self._cache[ck] = parts
+        self._cache_samples += sum(len(a) for a, _ in parts)
+        while self._cache_samples > self.CACHE_MAX_SAMPLES and len(self._cache) > 1:
+            _, old = self._cache.popitem(last=False)
+            self._cache_samples -= sum(len(a) for a, _ in old)
+
+    def _kokoro_tts_raw(self, text, voice, mix_voice, mix_weight, speed):
         pipe = self._pipe(voices.lang_of(voice))
         key = self._voice_key(pipe, voice, mix_voice, mix_weight)
         for result in pipe(text, voice=key, speed=speed, split_pattern=None):

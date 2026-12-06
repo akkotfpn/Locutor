@@ -955,6 +955,48 @@ $("#btn-check-update").onclick = async () => {
   else if (!u.available && u.state === "idle") toast(u.latest ? `Você já está na versão mais recente (${u.current}).` : "Sem acesso ao GitHub agora.");
 };
 
+// ======================================================================= predefinições
+const PRESET_KEYS = ["voice", "speed", "pause_ms", "mix_enabled", "mix_voice", "mix_weight"];
+function renderPresets(selected = "") {
+  const sel = $("#preset");
+  const list = state.config.presets || [];
+  sel.innerHTML = `<option value="">⭐ Predefinições (${list.length})</option>` +
+    list.map((p, i) => `<option value="${i}">${esc(p.name)} — ${esc(voiceLabel(p.voice))} · ${p.speed}x</option>`).join("");
+  sel.value = selected;
+}
+$("#preset").addEventListener("change", (e) => {
+  const p = (state.config.presets || [])[+e.target.value];
+  if (!p) return;
+  const patch = {};
+  PRESET_KEYS.forEach((k) => { if (p[k] !== undefined) patch[k] = p[k]; });
+  saveConfig(patch);
+  ["speed", "pause_ms", "mix_weight"].forEach((id) => { $(`#${id}`).value = state.config[id]; $(`#${id}`).dispatchEvent(new Event("input")); });
+  $("#mix_enabled").checked = !!state.config.mix_enabled;
+  $("#mix-box").classList.toggle("hidden", !state.config.mix_enabled);
+  selectVoice(p.voice);
+  toast(`Predefinição "${p.name}" aplicada.`);
+});
+$("#btn-preset-save").onclick = () => {
+  const name = prompt("Nome da predefinição:", voiceLabel(state.config.voice));
+  if (!name) return;
+  const list = (state.config.presets || []).filter((p) => p.name !== name);
+  const p = { name };
+  PRESET_KEYS.forEach((k) => (p[k] = state.config[k]));
+  list.push(p);
+  saveConfig({ presets: list });
+  renderPresets(String(list.length - 1));
+  toast("Predefinição salva! ⭐");
+};
+$("#btn-preset-del").onclick = () => {
+  const i = $("#preset").value;
+  if (i === "") { toast("Escolha uma predefinição na lista primeiro."); return; }
+  const list = [...(state.config.presets || [])];
+  const [gone] = list.splice(+i, 1);
+  if (!confirm(`Apagar a predefinição "${gone.name}"?`)) return;
+  saveConfig({ presets: list });
+  renderPresets();
+};
+
 // ======================================================================= boas-vindas
 const SAMPLES = {
   en: "Your phone has a secret button on the back. [pausa 0.5s] On iPhone, go to Settings, Accessibility, Touch, Back Tap. Now just tap the back of your phone twice. No buttons needed!",
@@ -1114,6 +1156,7 @@ async function init() {
   ["srt", "words_json", "normalize", "mix_enabled", "ask_save", "show_meters"].forEach(bindCheck);
   $("#show_meters").addEventListener("change", () => setTimeout(pollUsage, 100));
   applyZoom(state.config.ui_zoom || 100);
+  renderPresets();
   // tarefas que já existiam antes da janela abrir (ex.: GPU instalando depois de reiniciar)
   (await api("/api/tasks")).tasks.filter((t) => t.state !== "running").forEach((t) => {
     seenDone.add(`${t.id}:${t.state}:${t.result}`);
